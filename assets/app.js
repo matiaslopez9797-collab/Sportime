@@ -850,16 +850,21 @@ async function adminDashboard(root) {
   node('div', { class: 'panel' }, [node('h2', { text: 'Reglas de sincronización' }), node('p', { text: 'SKU, nombre base, marca, categoría, talles, precios y stock se modifican únicamente desde el programa de PC. Esta administración controla publicación, descripción, imágenes y presentación web.' })]));
 }
 
-async function adminProducts(root) {
-  await loadCatalog(true);
+async function adminProducts(root,refresh=true,searchText='') {
+  if(refresh)await loadCatalog(true);
   if (!state.selectedAdminProduct || !state.adminProducts.some(item => item.id === state.selectedAdminProduct)) state.selectedAdminProduct = state.adminProducts[0]?.id || null;
   const selected = state.adminProducts.find(item => item.id === state.selectedAdminProduct);
   const published = state.adminProducts.filter(product => product.published).length;
-  const list = node('div', { class: 'panel admin-list' }, state.adminProducts.map(product => node('button', { type: 'button', class: product.id === state.selectedAdminProduct ? 'active' : '', dataset: { adminSearch: normalized([product.name,product.model,product.sku,product.brand,product.category].join(' ')) }, onclick: () => { state.selectedAdminProduct = product.id; adminProducts(root); } }, [
+  const list = node('div', { class: 'panel admin-list' }, state.adminProducts.map(product => node('button', { type: 'button', class: product.id === state.selectedAdminProduct ? 'active' : '', dataset: { adminSearch: normalized([product.name,product.model,product.sku,product.brand,product.category].join(' ')) }, onclick: () => { state.selectedAdminProduct = product.id; adminProducts(root,false,search.value); } }, [
     node('div', { class: 'admin-product-line' }, [node('b', { text: product.name }), node('span', { class: `publication-state ${product.published ? 'published' : ''}`, text: product.published ? 'PUBLICADO' : 'BORRADOR' })]),
     node('div', { class: 'meta', text: `Modelo ${product.model} · ${money(productPrice(product))} · ${totalStock(product)} u.` })
   ])));
-  const search = node('input', { type: 'search', inputmode: 'search', enterkeyhint: 'search', placeholder: 'Buscar por nombre, modelo, marca o categoría', oninput: event => { const q=normalized(event.target.value); list.querySelectorAll('[data-admin-search]').forEach(button=>button.hidden=q&&!button.dataset.adminSearch.includes(q)); } });
+  const search = node('input', { type: 'search', inputmode: 'search', enterkeyhint: 'search', placeholder: 'Buscar por nombre, modelo, marca o categoría', value:searchText, oninput: event => applySearch(event.target.value) });
+  function applySearch(value) {
+    const query=normalized(value);
+    list.querySelectorAll('[data-admin-search]').forEach(button=>button.hidden=Boolean(query&&!button.dataset.adminSearch.includes(query)));
+  }
+  applySearch(searchText);
   const scanButton = node('button', { class: 'button barcode-button', type: 'button', onclick: () => openBarcodeScanner(root) }, [node('span', { 'aria-hidden': 'true', text: '▤' }), node('span', { text: 'ESCANEAR CÓDIGO' })]);
   replace(root, adminTitle('Productos web', `${published} publicados de ${state.adminProducts.length}. Los artículos nuevos llegan como borrador para que puedas revisar su presentación.`), node('div', { class: 'admin-products-toolbar' }, [search, scanButton]), node('div', { class: 'admin-product-grid' }, [list, selected ? productEditor(selected, root) : node('div', { class: 'empty-state', text: 'No hay productos sincronizados.' })]));
 }
@@ -881,7 +886,7 @@ function openBarcodeScanner(root) {
   const selectCode = code => {
     const product = findProductByBarcode(code);
     if (!product) { status.className = 'scanner-status error'; status.textContent = `No se encontró el código ${code}.`; return false; }
-    stop(); state.selectedAdminProduct = product.id; dialog.close(); adminProducts(root); toast(`${product.name} encontrado.`, 'success'); return true;
+    stop(); state.selectedAdminProduct = product.id; dialog.close(); adminProducts(root,false); toast(`${product.name} encontrado.`, 'success'); return true;
   };
   const dialog = node('dialog', { class: 'barcode-dialog', onclose: stop }, node('div', { class: 'barcode-card' }, [
     node('div', { class: 'scanner-head' }, [node('div', {}, [node('h2', { text: 'Escanear código de barras' }), node('p', { text: 'Apuntá la cámara al código del producto.' })]), node('button', { class: 'scanner-close', type: 'button', 'aria-label': 'Cerrar', onclick: () => dialog.close(), text: '×' })]),
@@ -923,16 +928,18 @@ function productEditor(product, root) {
   const form = node('form', { class: 'form', onsubmit: async event => {
     event.preventDefault(); const data = new FormData(event.currentTarget); loading(true, 'Guardando producto web…');
     try {
-      const extraData = { ...(product.extraData || {}), transfer_price: Number(data.get('transfer_price')) || 0 };
-      const body = { product_id: product.id, web_title: data.get('web_title'), slug: data.get('slug'), description: data.get('description'), short_description: data.get('short_description'), is_published: data.get('published') === 'on', featured: data.get('featured') === 'on', new_product: data.get('new_product') === 'on', hot: data.get('hot') === 'on', size_guide_url: data.get('size_guide_url') || null, video_url: data.get('video_url') || null, seo_title: data.get('seo_title') || null, seo_description: data.get('seo_description') || null, extra_data: extraData };
-      await api.rpc('admin_update_sportime_product', { p_product_id: product.id, p_product: { list_price: Number(data.get('card_price')) || 0, transfer_price: Number(data.get('transfer_price')) || 0, cash_price: Number(data.get('cash_price')) || 0 } });
+      const body = { product_id: product.id, web_title: data.get('web_title'), slug: data.get('slug'), description: data.get('description'), short_description: data.get('short_description'), is_published: data.get('published') === 'on', featured: data.get('featured') === 'on', new_product: data.get('new_product') === 'on', hot: data.get('hot') === 'on', size_guide_url: data.get('size_guide_url') || null, video_url: data.get('video_url') || null, seo_title: data.get('seo_title') || null, seo_description: data.get('seo_description') || null };
       await api.rest('product_web_details', { method: 'POST', query: { on_conflict: 'product_id' }, body, prefer: 'resolution=merge-duplicates,return=representation' });
       await Promise.all([loadCatalog(true), loadCatalog(false)]); message.className = 'form-success'; message.textContent = 'Producto web actualizado.'; renderCategories(); toast('Cambios publicados.', 'success');
     } catch (error) { message.textContent = friendlyError(error); }
     finally { loading(false); }
   } }, [
     node('div', { class: 'notice' }, [node('b', { text: 'Datos sincronizados' }), node('p', { text: `${product.baseName} · Modelo ${product.model} · ${product.brand} · ${product.category} · Stock ${totalStock(product)}` })]),
-    node('div', { class: 'form-grid' }, [labeledInput('Precio tarjeta / lista', { name: 'card_price', type: 'number', min: '0', step: '0.01', value: product.listPrice }), labeledInput('Precio transferencia', { name: 'transfer_price', type: 'number', min: '0', step: '0.01', value: product.transferPrice }), labeledInput('Precio efectivo', { name: 'cash_price', type: 'number', min: '0', step: '0.01', value: product.cashPrice })]),
+    node('div', { class: 'notice' }, [
+      node('b',{text:'Precios de referencia (solo lectura)'}),
+      node('p',{text:'Lista '+money(product.listPrice)+' · Transferencia '+money(product.transferPrice)+' · Efectivo '+money(product.cashPrice)}),
+      node('p',{text:'Editá los precios desde Gestión. Guardar esta ficha no modifica los precios.'})
+    ]),
     labeledInput('Título para la web', { name: 'web_title', value: product.name, maxlength: '160', required: true }),
     labeledInput('URL amigable (ejemplo: remera-deportiva-negra)', { name: 'slug', value: product.slug, maxlength: '180', pattern: '[a-z0-9-]+' }),
     node('label', { class: 'field' }, [node('span', { text: 'Descripción corta' }), node('textarea', { name: 'short_description', rows: '2', maxlength: '320', text: product.shortDescription })]),
@@ -957,7 +964,7 @@ function productEditor(product, root) {
       for(const file of selected)await uploadProductImage(product,file);
       await Promise.all([loadCatalog(true),loadCatalog(false)]);
       toast(selected.length>1?`${selected.length} imágenes guardadas.`:'Imagen guardada.','success');
-      await adminProducts(root);
+      await adminProducts(root,false);
     }catch(error){toast(friendlyError(error),'error')}
     finally{loading(false);cameraInput.value='';galleryInput.value=''}
   };
@@ -1007,7 +1014,7 @@ async function deleteProductImage(product, image, root) {
   try {
     await api.rest('product_images', { method: 'DELETE', query: { id: `eq.${image.id}` } });
     if (image.path) await api.removeStorageObjects('sportime-products', [image.path]);
-    await Promise.all([loadCatalog(true), loadCatalog(false)]); toast('Imagen eliminada.', 'success'); await adminProducts(root);
+    await Promise.all([loadCatalog(true), loadCatalog(false)]); toast('Imagen eliminada.', 'success'); await adminProducts(root,false);
   } catch (error) { toast(friendlyError(error), 'error'); }
   finally { loading(false); }
 }
@@ -1202,4 +1209,3 @@ async function bootstrap() {
 
 bindShell();
 bootstrap();
-
