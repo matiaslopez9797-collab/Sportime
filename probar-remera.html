@@ -1,19 +1,20 @@
 <!doctype html>
 <html lang="es-AR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'sha256-uuUGf3v2noadxrdZSI1mjCs+34Famwq4dpTHjejvvmo='; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'sha256-sU54IlTooKSZ91TN+X/qdu/i6fWIBNxYpx3VWSOXhaY='; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Sportime | Prueba de colores y talles</title>
 <link rel="icon" href="./assets/sportime-logo-color.png" type="image/png">
 <link rel="stylesheet" href="./assets/styles.css?v=3.8">
 </head><body>
 <header class="site-header"><div class="header-main shell"><a class="brand" href="./" aria-label="Volver a Sportime"><img src="./assets/sportime-logo-color.png" alt="Sportime"></a><span class="badge green">MODO PRUEBA</span></div></header>
 <main class="shell"><p class="meta">Ficha de prueba. Las imágenes son ilustrativas y las reservas no generan compras ni tocan el stock real.</p>
-<article class="product-detail">
-<section><div class="detail-media"><img id="product-photo" alt="Vista de la remera" decoding="async"></div><div class="variant-list" id="angles" aria-label="Fotos del color seleccionado"></div></section>
-<section class="detail-info"><span class="product-brand">SPORTIME</span><h1>Remera de prueba</h1><div class="meta">Modelo TEST-REMERA-RV · Indumentaria</div>
-<div id="picker"></div><p id="availability" class="meta"></p><div class="button-row"><button type="button" class="button primary" id="reserve" disabled>SIMULAR RESERVA</button><button type="button" class="button secondary" id="link" disabled>COPIAR ENLACE</button></div>
-<p id="result" role="status"></p><div id="sharebox" hidden><label for="shareurl">Enlace exacto de esta variante</label><input id="shareurl" readonly><a class="button secondary" id="openlink">Abrir esta variante</a></div><button class="button secondary" type="button" id="reset">Reiniciar prueba</button></section></article>
-</main><script>
+<button type="button" class="button primary" id="open-product-demo">Ver remera de prueba</button></main>
+<dialog id="product-dialog" class="modal product-modal" aria-labelledby="demo-title"><div class="modal-card product-modal-card"><button class="close-button" type="button" data-close="product-dialog" id="close-product-demo" aria-label="Cerrar">×</button><div id="product-content"><div class="product-detail">
+<section><div class="detail-media"><img id="product-photo" alt="Vista de la remera" decoding="async"></div></section>
+<section class="detail-info"><span class="product-brand">SPORTIME</span><h1 id="demo-title">Remera de prueba</h1><div class="meta">Modelo TEST-REMERA-RV · Indumentaria</div>
+<div class="variant-list" id="angles" aria-label="Fotos del color seleccionado"></div><div id="picker"></div><p id="availability" class="meta"></p><div class="button-row"><button type="button" class="button primary" id="reserve" disabled>SIMULAR RESERVA</button><button type="button" class="button secondary" id="link" disabled>COPIAR ENLACE</button></div>
+<p id="result" role="status"></p><div id="sharebox" hidden><label for="shareurl">Enlace exacto de esta variante</label><input id="shareurl" readonly><a class="button secondary" id="openlink">Abrir esta variante</a></div><button class="button secondary" type="button" id="reset">Reiniciar prueba</button></section></div></div></div></dialog>
+<script>
 function node(tag, props = {}, children = []) {
   const element = document.createElement(tag);
   Object.entries(props).forEach(([key, value]) => {
@@ -185,4 +186,8 @@ $('reset').onclick=()=>{
 };
 $('picker').addEventListener('click',()=>{$('sharebox').hidden=true;syncPhoto();});
 render(new URL(location.href).searchParams.get('variante')||'');
+const demoModal=$('product-dialog');
+$('open-product-demo').onclick=()=>demoModal.showModal();
+$('close-product-demo').onclick=()=>demoModal.close();
+demoModal.showModal();
 </script></body></html>
