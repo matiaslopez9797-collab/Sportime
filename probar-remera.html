@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="es-AR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'sha256-uuUGf3v2noadxrdZSI1mjCs+34Famwq4dpTHjejvvmo= '; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Sportime | Prueba de colores y talles</title>
+<link rel="icon" href="./assets/sportime-logo-color.png" type="image/png">
+<link rel="stylesheet" href="./assets/styles.css?v=3.8">
+</head><body>
+<header class="site-header"><div class="header-main shell"><a class="brand" href="./" aria-label="Volver a Sportime"><img src="./assets/sportime-logo-color.png" alt="Sportime"></a><span class="badge green">MODO PRUEBA</span></div></header>
+<main class="shell"><p class="meta">Ficha de prueba. Las imágenes son ilustrativas y las reservas no generan compras ni tocan el stock real.</p>
+<article class="product-detail">
+<section><div class="detail-media"><img id="product-photo" alt="Vista de la remera" decoding="async"></div><div class="variant-list" id="angles" aria-label="Fotos del color seleccionado"></div></section>
+<section class="detail-info"><span class="product-brand">SPORTIME</span><h1>Remera de prueba</h1><div class="meta">Modelo TEST-REMERA-RV · Indumentaria</div>
+<div id="picker"></div><p id="availability" class="meta"></p><div class="button-row"><button type="button" class="button primary" id="reserve" disabled>SIMULAR RESERVA</button><button type="button" class="button secondary" id="link" disabled>COPIAR ENLACE</button></div>
+<p id="result" role="status"></p><div id="sharebox" hidden><label for="shareurl">Enlace exacto de esta variante</label><input id="shareurl" readonly><a class="button secondary" id="openlink">Abrir esta variante</a></div><button class="button secondary" type="button" id="reset">Reiniciar prueba</button></section></article>
+</main><script>
+function node(tag, props = {}, children = []) {
+  const element = document.createElement(tag);
+  Object.entries(props).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === false) return;
+    if (key === 'class') element.className = value;
+    else if (key === 'text') element.textContent = String(value);
+    else if (key === 'value') element.value = value;
+    else if (key === 'checked') element.checked = Boolean(value);
+    else if (key === 'disabled') element.disabled = Boolean(value);
+    else if (key === 'dataset') Object.entries(value).forEach(([name, item]) => { element.dataset[name] = item; });
+    else if (key.startsWith('on') && typeof value === 'function') element.addEventListener(key.slice(2).toLowerCase(), value);
+    else element.setAttribute(key, String(value));
+  });
+  const list = Array.isArray(children) ? children : [children];
+  list.flat(Infinity).forEach(child => {
+    if (child === undefined || child === null || child === false) return;
+    element.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  });
+  return element;
+}
+function variantAxis(value) {
+  const label=String(value??'').trim().replace(/\s+/g,' ');
+  return /^(|único|unico|sin especificar|sin talle|sin color|n\/a|-)$/i.test(label) ? '' : label;
+}
+function axisKey(label) {
+  return String(label).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');
+}
+function groupShopVariants(variants) {
+  const colors=new Map();
+  const hasColor=variants.some(v=>variantAxis(v.color));
+  const hasSize=variants.some(v=>variantAxis(v.size));
+  for(const v of variants){
+    const color=variantAxis(v.color);
+    // Legacy records without axes keep their own option; never guess from a combined label in a mixed product.
+    const size=variantAxis(v.size) || (!hasSize&&!hasColor&&variants.length>1 ? String(v.name||v.id) : '');
+    const ck=axisKey(color), sk=axisKey(size);
+    if(!colors.has(ck)) colors.set(ck,{key:ck,label:color||'Sin color indicado',sizes:new Map()});
+    const sizes=colors.get(ck).sizes;
+    if(!sizes.has(sk))sizes.set(sk,{key:sk,label:size||'Único',rows:[]});
+    sizes.get(sk).rows.push(v);
+  }
+  return {colors:[...colors.values()],hasColor,hasSize};
+}
+function mountShopVariants(product,onChoice,linkedId='') {
+  const shell=node('div',{'aria-label':'Opciones del producto'});
+  const colorList=node('div',{class:'variant-list',role:'group','aria-label':'Elegí un color'});
+  const sizeList=node('div',{class:'variant-list',role:'group','aria-label':'Elegí un talle'});
+  const sizeTitle=node('h3',{text:'Talle'});
+  const status=node('p',{class:'meta','aria-live':'polite'});
+  const {colors,hasColor}=groupShopVariants(product.variants);
+  const colorButtons=[];
+  let active=null;
+  let current=null;
+  let exactVariant=null;
+  function set(v,msg,exact=v){
+    current=v; exactVariant=exact;status.textContent=msg; onChoice(v);
+  }
+  function colorSelect(c,keepFocus,linkedSize=null){
+    if(active?.key===c.key&&keepFocus)return;
+    active=c;
+    for(const [key,btn] of colorButtons) {
+      const isActive=key===c.key; btn.classList.toggle('active',isActive); btn.setAttribute('aria-pressed',String(isActive));
+    }
+    const sizes=[...c.sizes.values()];
+    const makeButtons=sizes.length>1 || sizes.some(s=>s.key);
+    const children=[];
+    function sizeSelect(s,linked=false) {
+      for(const btn of children){const yes=btn.dataset.size===s.key;btn.classList.toggle('active',yes);btn.setAttribute('aria-pressed',String(yes));}
+      if(s.rows.length!==1)return set(null,'Esta combinación necesita revisión.');
+      const v=s.rows[0];
+      if(!(v.stock>0))return set(null,linked?'La variante del enlace está agotada. Podés elegir otra.':'Esta combinación está agotada.',v);
+      set(v,'Disponible para compra.');
+    }
+    for(const s of sizes) if(makeButtons) {
+      const duplicate=s.rows.length!==1;const available=!duplicate&&s.rows[0].stock>0;
+      children.push(node('button',{class:'variant-button',type:'button',dataset:{size:s.key},'aria-pressed':'false',disabled:!available,
+        text:s.label+(duplicate?' · revisar':available?'':' · agotado'),
+        onclick:()=>sizeSelect(s)
+      }));
+    }
+    sizeList.replaceChildren(...children);
+    sizeList.hidden=!makeButtons;sizeTitle.hidden=!makeButtons;
+    const available=sizes.filter(s=>s.rows.length===1&&s.rows[0].stock>0);
+    if(linkedSize)sizeSelect(linkedSize,true);
+    else if(sizes.length===1&&available.length===1)sizeSelect(available[0]);
+    else set(null,available.length?'Elegí un talle.':sizes.some(s=>s.rows.length!==1)?'Hay combinaciones que necesitan revisión.':'No hay talles disponibles para este color.');
+  }
+  if(hasColor){
+    shell.append(node('h3',{text:'Color'}),colorList);
+    for(const c of colors){
+      const available=[...c.sizes.values()].some(s=>s.rows.length===1&&s.rows[0].stock>0);
+      const btn=node('button',{class:'variant-button',type:'button','aria-pressed':'false',
+        text:c.label+(available?'':' · sin stock'),onclick:()=>colorSelect(c,true)});
+      colorButtons.push([c.key,btn]);colorList.append(btn);
+    }
+  }
+  shell.append(sizeTitle,sizeList,status);
+  const targetColor=linkedId&&colors.find(c=>[...c.sizes.values()].some(s=>s.rows.some(v=>String(v.id)===linkedId)));
+  const targetSize=targetColor&&[...targetColor.sizes.values()].find(s=>s.rows.some(v=>String(v.id)===linkedId));
+  if(targetColor&&targetSize)colorSelect(targetColor,false,targetSize);
+  else if(linkedId){
+    if(colors.length===1)colorSelect(colors[0],false);
+    sizeList.querySelectorAll('button').forEach(btn=>{btn.classList.remove('active');btn.setAttribute('aria-pressed','false');});
+    set(null,'La variante del enlace ya no está disponible. Elegí otra combinación.');
+  }
+  else if(colors.length===1)colorSelect(colors[0],false);
+  else {
+    sizeList.hidden=true;sizeTitle.hidden=true;
+    set(null,colors.length?'Elegí un color para ver sus talles.':'Sin variantes disponibles.');
+  }
+  return {shell, selected:()=>current, shared:()=>exactVariant};
+}
+const orig=[['rojo-s','Rojo','S',2],['rojo-m','Rojo','M',4],['rojo-l','Rojo','L',0],['verde-m','Verde','M',3],['verde-l','Verde','L',2],['verde-xl','Verde','XL',1]];
+const $=id=>document.getElementById(id);
+const product={variants:orig.map(([id,color,size,stock])=>({id,color,size,stock}))};
+const summarize=v=>v.color+' · '+v.size;
+let selected, picker;
+const shirt=(hex,alternate)=>{
+  const front='<path d="M94 72l52-36 32-10q27 29 54 0l32 10 52 36-25 54-34-17v146H153V109l-34 17z"';
+  const detail=alternate?'<path d="M188 34q17 13 34 0M205 49v172" fill="none" stroke="white" stroke-opacity=".24" stroke-width="2"/>':'<path d="M177 30q28 29 56 0" fill="none" stroke="white" stroke-opacity=".42" stroke-width="4"/><path d="M221 94h18" stroke="white" stroke-opacity=".68" stroke-width="3"/>';
+  return 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="60 8 290 267">'+front+' fill="'+hex+'"/>'+detail+'</svg>');
+};
+const photos={rojo:[[shirt('#bc2538',false),'Remera roja de frente'],[shirt('#bc2538',true),'Remera roja de espalda']],verde:[[shirt('#26764d',false),'Remera verde de frente'],[shirt('#26764d',true),'Remera verde de espalda']]};
+function gallery(color){
+  const set=photos[color],image=$('product-photo'),nav=$('angles');
+  const show=n=>{image.src=set[n][0];image.alt=set[n][1];[...nav.children].forEach((b,i)=>{b.classList.toggle('active',i===n);b.setAttribute('aria-pressed',String(i===n))});};
+  nav.replaceChildren(...['Frente','Espalda'].map((text,n)=>node('button',{type:'button',class:'variant-button',text,onclick:()=>show(n)})));
+  show(0);
+}
+let visibleColor='';
+function syncPhoto(){
+ const pressed=$('picker').querySelector('[aria-label="Elegí un color"] [aria-pressed="true"]');
+ const key=pressed?axisKey(pressed.textContent):'rojo';
+ if(photos[key]&&visibleColor!==key){visibleColor=key;gallery(key);}
+}
+function render(linked='') {
+  $('picker').replaceChildren();
+  picker=mountShopVariants(product,v=>{
+    selected=v;
+    $('reserve').disabled=!v;
+    $('link').disabled=!v;
+    $('availability').textContent=v?summarize(v)+': '+v.stock+' '+(v.stock===1?'unidad':'unidades')+' de prueba':'';
+  },linked);
+  $('picker').append(picker.shell);syncPhoto();
+}
+$('reserve').onclick=()=>{
+  if(!selected?.stock)return;
+  const v=selected; v.stock--;
+  $('result').textContent='Reserva simulada: '+summarize(v)+'. Quedan '+v.stock+'. No se creó un pedido.';
+  $('sharebox').hidden=true;
+  render(v.id);
+};
+$('link').onclick=async()=>{
+  if(!selected)return;
+  const url=new URL(location.href);
+  url.searchParams.set('variante',selected.id);
+  $('shareurl').value=url.href;
+  $('sharebox').hidden=false;
+  $('openlink').href=url.href;
+  try {await navigator.clipboard.writeText(url.href);$('result').textContent='Copiaste el enlace exacto de '+summarize(selected)+'.';}
+  catch {$('shareurl').focus();$('shareurl').select();$('result').textContent='Podés copiar el enlace que aparece abajo.';}
+};
+$('reset').onclick=()=>{
+  product.variants.forEach((v,i)=>v.stock=orig[i][3]);
+  $('sharebox').hidden=true;
+  $('result').textContent='Stock de prueba restablecido.';
+  const url=new URL(location.href);url.searchParams.delete('variante');history.replaceState(null,'',url);
+  render();
+};
+$('picker').addEventListener('click',()=>{$('sharebox').hidden=true;syncPhoto();});
+render(new URL(location.href).searchParams.get('variante')||'');
+</script></body></html>
