@@ -806,7 +806,18 @@ async function renderAdmin() {
     node('b', { text: ({dashboard:'Resumen',products:'Productos',orders:'Pedidos',withdrawals:'Arrepentimientos',customers:'Clientes',settings:'Tienda',coupons:'Cupones'})[state.adminTab] || 'Administración' })
   ]);
   const backdrop = node('button', { class: `admin-backdrop ${state.adminMenuOpen ? 'show' : ''}`, type: 'button', 'aria-label': 'Cerrar menú', onclick: () => setAdminMenu(false) });
-  replace(root, mobileBar, node('div', { class: 'admin-layout' }, [adminNav(), backdrop, content]));
+  const productEditorPreview = state.adminTab === 'products' && isOwner()
+    ? node('section', { class: 'panel', 'aria-label': 'Nueva carga de productos' }, [
+        node('h2', { text: 'Nueva carga de productos web' }),
+        node('p', { class: 'meta', text: 'Probá precios, variantes y fotos en un borrador privado. Lo que guardes acá no se publica ni cambia el stock del local.' }),
+        node('a', { class: 'button primary', href: './productos-web-piloto.html?rev=piloto3', text: 'Probar la nueva carga' })
+      ])
+    : null;
+  if (productEditorPreview) content.classList.remove('admin-main');
+  const adminContent = productEditorPreview
+    ? node('section', { class: 'admin-main' }, [productEditorPreview, content])
+    : content;
+  replace(root, mobileBar, node('div', { class: 'admin-layout' }, [adminNav(), backdrop, adminContent]));
   try {
     if (state.adminTab === 'dashboard') await adminDashboard(content);
     if (state.adminTab === 'products') await adminProducts(content);
