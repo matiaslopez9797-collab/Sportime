@@ -809,7 +809,7 @@ async function renderAdmin() {
   const editorRoot = state.adminTab === 'products' && isOwner()
     ? node('section', { class: 'panel sportime-embedded-editor', 'aria-label': 'Nueva carga de productos web' }, [
         node('h2', { text: 'Nueva carga de productos web' }),
-        node('p', { class: 'meta', text: 'Guardá un borrador privado con precios, variantes y fotos. La tienda pública y el stock del local no cambian.' }),
+        node('p', { class: 'meta', text: 'Cargá los datos, precios, variantes y fotos del producto. Guardar cambios no lo publica ni modifica el stock del local.' }),
         node('div', { id: 'sportime-embedded-draft' }, node('p', { role: 'status', text: 'Cargando editor…' }))
       ]) : null;
   if (editorRoot) content.classList.remove('admin-main');
@@ -871,7 +871,7 @@ async function adminProducts(root,refresh=true,searchText='') {
   const selected = state.adminProducts.find(item => item.id === state.selectedAdminProduct);
   const published = state.adminProducts.filter(product => product.published).length;
   const list = node('div', { class: 'panel admin-list' }, state.adminProducts.map(product => node('button', { type: 'button', class: product.id === state.selectedAdminProduct ? 'active' : '', dataset: { adminSearch: normalized([product.name,product.model,product.sku,product.brand,product.category].join(' ')) }, onclick: () => { state.selectedAdminProduct = product.id; adminProducts(root,false,search.value); } }, [
-    node('div', { class: 'admin-product-line' }, [node('b', { text: product.name }), node('span', { class: `publication-state ${product.published ? 'published' : ''}`, text: product.published ? 'PUBLICADO' : 'BORRADOR' })]),
+    node('div', { class: 'admin-product-line' }, [node('b', { text: product.name }), node('span', { class: `publication-state ${product.published ? 'published' : ''}`, text: product.published ? 'PUBLICADO' : 'NO PUBLICADO' })]),
     node('div', { class: 'meta', text: `Modelo ${product.model} · ${money(productPrice(product))} · ${totalStock(product)} u.` })
   ])));
   const search = node('input', { type: 'search', inputmode: 'search', enterkeyhint: 'search', placeholder: 'Buscar por nombre, modelo, marca o categoría', value:searchText, oninput: event => applySearch(event.target.value) });
@@ -881,7 +881,7 @@ async function adminProducts(root,refresh=true,searchText='') {
   }
   applySearch(searchText);
   const scanButton = node('button', { class: 'button barcode-button', type: 'button', onclick: () => openBarcodeScanner(root) }, [node('span', { 'aria-hidden': 'true', text: '▤' }), node('span', { text: 'ESCANEAR CÓDIGO' })]);
-  replace(root, adminTitle('Productos web', `${published} publicados de ${state.adminProducts.length}. Los artículos nuevos llegan como borrador para que puedas revisar su presentación.`), node('div', { class: 'admin-products-toolbar' }, [search, scanButton]), node('div', { class: 'admin-product-grid' }, [list, selected ? productEditor(selected, root) : node('div', { class: 'empty-state', text: 'No hay productos sincronizados.' })]));
+  replace(root, adminTitle('Productos web', `${published} publicados de ${state.adminProducts.length}. Podés revisar la presentación de los artículos antes de publicarlos.`), node('div', { class: 'admin-products-toolbar' }, [search, scanButton]), node('div', { class: 'admin-product-grid' }, [list, selected ? productEditor(selected, root) : node('div', { class: 'empty-state', text: 'No hay productos sincronizados.' })]));
 }
 
 function findProductByBarcode(value) {
@@ -1234,7 +1234,7 @@ async function mountSportimeAdminDraft(root, real) {
     document.head.append(node('link', { id:'sportime-carga-admin-css', rel:'stylesheet', href:'./assets/carga-admin.css?v=1' }));
   }
   const asRow=({revision,draft:d})=>{
-    if(!d||!Number.isInteger(revision))throw Error('No se pudo leer el borrador.');
+    if(!d||!Number.isInteger(revision))throw Error('No se pudieron leer los datos de carga.');
     return {id:'borrador-piloto',revision,status:'draft',sku:d.code,name:d.title,brand:d.brand,category:d.category,
       list_price:d.list_price,cash_price:d.cash_price,transfer_price:d.transfer_price,
       product_web_details:{is_published:false,description:d.description,fotos_por_color:d.images.map((im,i)=>({id:String(i),color:im.color})),
@@ -1247,11 +1247,11 @@ async function mountSportimeAdminDraft(root, real) {
       if(name==='sportime_online_save_v1'&&args.p_id==='borrador-piloto'&&args.p_form?.visible===false){
         return {id:asRow(await real.rpc('sportime_pilot_draft_v1',{p_form:args.p_form,p_revision:args.p_revision})).id};
       }
-      throw Error('El editor por ahora guarda un borrador privado.');
+      throw Error('Por ahora esta carga guarda cambios sin publicar.');
     }});
   } catch(err) {
     if(!root.isConnected)return;
-    replace(root,node('p',{class:'notice danger',role:'alert',text:[401,403].includes(Number(err?.status))?'La carga nueva está habilitada solo para tu cuenta administradora autorizada.':'No pude abrir el borrador. Volvé a intentar.'}),
+    replace(root,node('p',{class:'notice danger',role:'alert',text:[401,403].includes(Number(err?.status))?'La carga nueva está habilitada solo para tu cuenta administradora autorizada.':'No pude abrir el formulario. Volvé a intentar.'}),
       node('button',{class:'button secondary',type:'button',text:'Volver a intentar',onclick:()=>void mountSportimeAdminDraft(root,real)}));
   }
 
@@ -1286,36 +1286,24 @@ async function mountOnlineProducts(root,api) {
       variants:(row.product_variants||[]).map(v=>({id:v.id,color:v.color,size:v.size,stock:v.stock})),
       images:(row.product_images||[]).map(i=>({url:i.public_url,alt:i.alt_text,color:colors.get(i.id)||''}))};
   }
-  let items=await api.rpc('sportime_online_admin_v1',{}),selected=null,draft=empty(),baseline=JSON.stringify(draft),busy=false,query='';
+  let items=await api.rpc('sportime_online_admin_v1',{}),selected=null,draft=empty(),baseline=JSON.stringify(draft),busy=false;
   const current=()=>items.find(x=>x.id===selected),dirty=()=>JSON.stringify(draft)!==baseline;
-  const panel=h('div',{class:'panel'}), list=h('div',{class:'swe-items'}), live=h('p',{class:'swe-status',role:'status','aria-live':'polite'});
+  const panel=h('div',{}), live=h('p',{class:'swe-status',role:'status','aria-live':'polite'});
   function message(text='',error=false){live.textContent=text;live.dataset.error=String(error);}
-  const itemCount=h('p',{class:'swe-list-tip'});
-  const search=h('input',{type:'search','aria-label':'Buscar un artículo web',placeholder:'Buscar por nombre o código',oninput:e=>{query=e.target.value;renderList();}});
-  root.replaceChildren(h('div',{class:'swe'},[
-    h('h1',{class:'swe-title',text:'Productos web'}),h('p',{class:'swe-intro meta',text:'Cargá solo lo que quieras vender online. Lo que cambies acá no modifica el stock ni los precios del local.'}),
-    h('div',{class:'swe-search'},[search]),
-    h('div',{class:'admin-product-grid swe-layout'},[h('div',{class:'panel'},[itemCount,list]),panel])
-  ]));
+  root.replaceChildren(h('div',{class:'swe'},[panel]));
   function select(id,force=false){
     if(busy)return;
     if(!force&&dirty()&&!globalThis.confirm('Hay cambios sin guardar. ¿Querés descartarlos?'))return;
     selected=id;draft=current()?fromRow(current()):empty();baseline=JSON.stringify(draft);
-    message();renderList();renderForm();
+    message();renderForm();baseline=JSON.stringify(draft);stateLabelUpdate?.();
   }
-  function renderList(){
-    const shown=items.filter(p=>textKey(p.name+' '+p.sku).includes(textKey(query)));
-    itemCount.textContent=items.length?shown.length+' de '+items.length+' artículos web':'Tu catálogo web';
-    list.replaceChildren(...(shown.length?shown.map(p=>{
-      const b=btn(p.name+' · '+(p.status==='published'?'Publicado':'Borrador'),()=>select(p.id),selected===p.id,{'aria-current':selected===p.id?'true':undefined});
-      return b;
-    }):[h('p',{class:'meta',text:items.length?'No se encontraron artículos.':'No hay artículos web. Cargá solo lo que quieras vender.'})]));
-  }
+  let stateLabelUpdate;
   function renderForm(){
     const published=current()?.product_web_details?.is_published===true;
     const summary=h('p',{class:'swe-tip',id:'swe-review','aria-live':'polite'});
     const pricePreview=h('p',{class:'swe-tip'});
     const stateLabel=h('span',{class:'swe-pill'});
+    stateLabelUpdate=()=>{stateLabel.textContent=dirty()?'Cambios sin guardar':'';stateLabel.hidden=!dirty();};
     const variantGrid=h('div',{}),imageGrid=h('div',{class:'image-admin-grid'});
     const optionNames=[];
     const field=(title,value,change,type='text',more={})=>{
@@ -1355,8 +1343,8 @@ async function mountOnlineProducts(root,api) {
       const explicit=v=>String(v??'').trim()!=='';
       const base=Number(draft.list_price);
       pricePreview.textContent=base>0?'Precio base: '+fmt(base)+' · Efectivo: '+fmt(explicit(draft.cash_price)?draft.cash_price:base)+' · Transferencia: '+fmt(explicit(draft.transfer_price)?draft.transfer_price:base):'Si no completás efectivo o transferencia, se usa el precio web.';
-      stateLabel.textContent=dirty()?'Cambios sin guardar':published?'Publicado':selected?'Borrador':'Nuevo';
-      summary.textContent=draft.variants.length+' variante(s) · '+stock+' unidad(es) web · '+draft.images.length+' foto(s). '+(missing.length?'Para una ficha completa falta: '+missing.join(', ')+'.':stock?'Datos básicos completos.':'Stock web en cero: el borrador no tiene disponibilidad.');
+      stateLabelUpdate();
+      summary.textContent=draft.variants.length+' variante(s) · '+stock+' unidad(es) web · '+draft.images.length+' foto(s). '+(missing.length?'Para una ficha completa falta: '+missing.join(', ')+'.':stock?'Datos básicos completos.':'Stock web en cero: no hay unidades disponibles.');
     }
     function renderVariants(){
       optionNames.length=0;
@@ -1431,7 +1419,7 @@ async function mountOnlineProducts(root,api) {
     const labels=['Datos','Precios','Variantes y stock','Fotos','Revisar'];
     const form=h('form',{class:'form swe-form',novalidate:true,onsubmit:e=>e.preventDefault()},[
       h('div',{class:'swe-head'},[h('h2',{class:'swe-title',text:current()?.name||'Nuevo artículo web'}),stateLabel]),
-      h('p',{class:'swe-req',text:'Podés ir directo a cualquier sección. No necesitás completar todo para guardar un borrador.'}),
+      h('p',{class:'swe-req',text:'Podés ir directo a cualquier sección y guardar tus cambios sin completar todo.'}),
       h('nav',{class:'swe-nav','aria-label':'Secciones de carga'},labels.map((x,i)=>btn(x,()=>{
         const heading=panel.querySelector('#swe-step-'+(i+1));heading?.focus({preventScroll:true});heading?.parentElement.scrollIntoView({block:'start'});
       }))),
@@ -1446,8 +1434,8 @@ async function mountOnlineProducts(root,api) {
           h('div',{class:'form-grid'},[quickColor.wrap,quickSizes.wrap]),btn('Agregar combinaciones',addBatch)]),
         variantGrid,btn('Agregar variante',addOne)]),
       section(4,'Fotos del producto','Subí hasta 8 fotos. Asignales color para que aparezcan al seleccionarlo. La primera es la portada; una foto general no reemplaza una de otro color.',[h('label',{class:'button secondary swe-file'},[h('span',{text:'Elegir fotos'}),picker]),imageGrid]),
-      section(5,'Revisar y guardar','Los datos y las fotos de esta prueba son privados. No hay opción de publicar.',[
-        summary,live,h('div',{class:'swe-actions'},[btn('Guardar borrador',()=>void save(false),true)])])
+      section(5,'Revisar y guardar','Revisá los datos que cargaste. Guardarlos no los hace visibles en la tienda.',[
+        summary,live,h('div',{class:'swe-actions'},[btn('Guardar cambios',()=>void save(false),true)])])
     ]);
     panel.replaceChildren(form);renderVariants();renderImages();refresh();
     function lock(on){
@@ -1484,10 +1472,10 @@ async function mountOnlineProducts(root,api) {
       const colors=new Set(draft.variants.map(v=>textKey(v.color)));
       const unlinked=draft.images.findIndex(im=>textKey(im.color)&&!colors.has(textKey(im.color)));
       if(unlinked>=0)return problem('La foto '+(unlinked+1)+' tiene un color que ya no está en las variantes.',imageGrid.children[unlinked]?.querySelector('select'));
-      if(published&&!visible&&!globalThis.confirm('¿Querés quitar esta ficha de la tienda y conservarla como borrador?'))return;
+      if(published&&!visible&&!globalThis.confirm('¿Querés quitar esta ficha de la tienda y conservar sus datos?'))return;
       const normalized=structuredClone(draft);normalized.code=normalized.code.trim();normalized.title=normalized.title.trim();normalized.visible=visible;
       normalized.variants=normalized.variants.map(v=>({...v,color:v.color.trim(),size:v.size.trim(),stock:Number(v.stock)}));
-      lock(true);message(visible?'Guardando publicación…':'Guardando borrador…');
+      lock(true);message(visible?'Guardando publicación…':'Guardando cambios…');
       let saved=false;
       try{
         const r=await api.rpc('sportime_online_save_v1',{p_id:selected,p_revision:current()?.revision??null,p_form:normalized});
@@ -1496,7 +1484,7 @@ async function mountOnlineProducts(root,api) {
         try{items=await api.rpc('sportime_online_admin_v1',{});}
         catch{baseline=JSON.stringify(draft);message('La ficha se guardó, pero no se actualizó el listado. Recargá Productos web antes de volver a editar.',true);return;}
         busy=false;select(r.id,true);
-        message(visible?'Artículo publicado. Precio web: '+fmt(normalized.list_price)+'.':'Borrador guardado. No es visible en la tienda.');
+        message(visible?'Artículo publicado. Precio web: '+fmt(normalized.list_price)+'.':'Cambios guardados. No se publicaron en la tienda.');
       }catch(ex){message(ex.message||'No se pudo guardar el artículo.',true);}
       finally{if(saved&&busy){busy=false;}else lock(false);}
     }

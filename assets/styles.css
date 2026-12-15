@@ -105,3 +105,7 @@ dialog{border:0;padding:0;background:transparent}.modal::backdrop,.drawer::backd
 @media(max-width:430px){.cart-total{font-size:19px}.quantity{grid-template-columns:44px 48px 44px}.quantity button,.quantity output{min-height:44px}.auth-card{border-radius:22px}.auth-brand{padding-right:48px}.checkout-layout>.panel{padding:15px}.legal-check input,.choice input{flex:0 0 auto;width:20px;height:20px}.toast-region{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:auto}}
 .share-product-button{display:inline-flex;align-items:center;justify-content:center;gap:7px}@media(max-width:520px){.detail-info>.button-row{display:grid;grid-template-columns:auto minmax(0,1fr)}.detail-info>.button-row .share-product-button{grid-column:1/-1;width:100%}}
 
+
+/* Preserve the original logo colors and separate its dark lettering from the footer. */
+.site-footer .footer-logo{display:block;box-sizing:border-box;width:250px;max-width:100%;height:auto;max-height:100px;object-fit:contain;object-position:center;background:#f8faf9;padding:10px 14px;border-radius:10px;margin:0 0 14px}
+.sportime-embedded-editor .swe-pill[hidden]{display:none}
