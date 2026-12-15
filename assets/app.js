@@ -104,7 +104,7 @@ function mapProduct(row) {
     id: item.id,
     name: [item.size || item.name || 'Único', item.color].filter(Boolean).join(' / '),
     barcode: String(item.barcode || ''),
-    stock: Number(item.stock) || 0,
+    stock: Number(item.stock) || 0, size: String(item.size||''), color: String(item.color||''), rawName:String(item.name||''),
     sort: Number(item.sort_order) || 0
   })).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
   const images = (row.product_images || []).map(item => ({
@@ -812,19 +812,15 @@ async function renderAdmin() {
         node('p', { class: 'meta', text: 'Cargá los datos, precios, variantes y fotos del producto. Guardar cambios no lo publica ni modifica el stock del local.' }),
         node('div', { id: 'sportime-embedded-draft' }, node('p', { role: 'status', text: 'Cargando editor…' }))
       ]) : null;
-  if (editorRoot) content.classList.remove('admin-main');
-  const adminContent = editorRoot
-    ? node('section', { class: 'admin-main' }, [
-        editorRoot, node('details', { class: 'panel sportime-existing-web-products' }, [
-          node('summary', { text: 'Ver productos web actuales' }), content
-        ])
-      ])
-    : content;
+  const adminContent = editorRoot ? node('section',{class:'admin-main'},editorRoot) : content;
   replace(root, mobileBar, node('div', { class: 'admin-layout' }, [adminNav(), backdrop, adminContent]));
-  if (editorRoot) void mountSportimeAdminDraft(editorRoot.querySelector('#sportime-embedded-draft'), api);
+  if(state.adminTab === 'products'){
+    if(editorRoot) void mountSportimeAdminDraft(editorRoot.querySelector('#sportime-embedded-draft'), api);
+    else replace(content,node('p',{class:'notice',text:'La carga de productos web está disponible para la cuenta administradora.'}));
+    return;
+  }
   try {
     if (state.adminTab === 'dashboard') await adminDashboard(content);
-    if (state.adminTab === 'products') await adminProducts(content);
     if (state.adminTab === 'orders') await adminOrders(content);
     if (state.adminTab === 'withdrawals') await adminWithdrawals(content);
     if (state.adminTab === 'customers') await adminCustomers(content);
@@ -1233,22 +1229,8 @@ async function mountSportimeAdminDraft(root, real) {
   if (!document.getElementById('sportime-carga-admin-css')) {
     document.head.append(node('link', { id:'sportime-carga-admin-css', rel:'stylesheet', href:'./assets/carga-admin.css?v=1' }));
   }
-  const asRow=({revision,draft:d})=>{
-    if(!d||!Number.isInteger(revision))throw Error('No se pudieron leer los datos de carga.');
-    return {id:'borrador-piloto',revision,status:'draft',sku:d.code,name:d.title,brand:d.brand,category:d.category,
-      list_price:d.list_price,cash_price:d.cash_price,transfer_price:d.transfer_price,
-      product_web_details:{is_published:false,description:d.description,fotos_por_color:d.images.map((im,i)=>({id:String(i),color:im.color})),
-      }, product_variants:d.variants,
-      product_images:d.images.map((im,i)=>({id:String(i),public_url:im.url,alt_text:im.alt}))};
-  };
   try {
-    await mountOnlineProducts(root,{rpc:async(name,args)=>{
-      if(name==='sportime_online_admin_v1')return [asRow(await real.rpc('sportime_pilot_draft_v1',{p_form:null,p_revision:null}))];
-      if(name==='sportime_online_save_v1'&&args.p_id==='borrador-piloto'&&args.p_form?.visible===false){
-        return {id:asRow(await real.rpc('sportime_pilot_draft_v1',{p_form:args.p_form,p_revision:args.p_revision})).id};
-      }
-      throw Error('Por ahora esta carga guarda cambios sin publicar.');
-    }});
+    await mountOnlineProducts(root,real,state.products);
   } catch(err) {
     if(!root.isConnected)return;
     replace(root,node('p',{class:'notice danger',role:'alert',text:[401,403].includes(Number(err?.status))?'La carga nueva está habilitada solo para tu cuenta administradora autorizada.':'No pude abrir el formulario. Volvé a intentar.'}),
@@ -1258,7 +1240,44 @@ async function mountSportimeAdminDraft(root, real) {
 /* Admin web independiente. No escribe en el catálogo del local. */
 
 
-async function mountOnlineProducts(root,api) {
+// Prefill only products already offered on the public website. Never copy stock.
+function webProductKind(category) {
+  const c=normalized(category);
+  if(/indument|ropa|remera|buzo|short|calza|camper|pantal|calzado|zapat|medias/.test(c)) return 'clothing';
+  return c ? 'goods' : 'unknown';
+}
+function validVariantLabel(x) {
+  const v=String(x??'').trim();
+  return /^(?:sin especificar|sin talle|sin color|n\/a|no aplica|[—-])$/i.test(v)?'':v;
+}
+function exactWebMeasure(title){
+  const units={kg:'kg','kilo':'kg','kilos':'kg',g:'g',gr:'g',grs:'g',gramos:'g',ml:'ml',l:'L',litro:'L',litros:'L',u:'unidades',unidad:'unidades',unidades:'unidades',caps:'cápsulas',cápsulas:'cápsulas'};
+  const hits=[...String(title).matchAll(/(?:^|[^\p{L}\d])(\d+(?:[.,]\d+)?)\s*(unidades|unidad|gramos|litros|litro|kilos|kilo|cápsulas|caps|kg|grs|gr|ml|g|l|u)(?=$|[^\p{L}\d])/giu)].map(m=>m[1]+' '+units[m[2].toLowerCase()]);
+  return new Set(hits).size===1?hits[0]:'';
+}
+function prepareExistingWebProduct(p){
+  const kind=webProductKind(p.category);
+  const fallback=kind==='goods'&&p.variants.length<=1?exactWebMeasure(p.name):'';
+  const seen=new Set();
+  const variants=p.variants.slice(0,150).flatMap(v=>{
+    const color=validVariantLabel(v.color);
+    let size=validVariantLabel(v.size);
+    if(!size&&kind==='clothing'&&/^(?:XXS|XS|S|M|L|XL|XXL|XXXL|[2-5]XL|[2-6][0-9])$/i.test(String(v.rawName||'').trim()))size=String(v.rawName).trim();
+    if(!size && kind==='goods' && /^(?:único|unico|por defecto)$/i.test(String(v.rawName||'')))size=fallback;
+    if(kind==='goods'&&/^(?:único|unico)$/i.test(size))size=fallback;
+    if(!size&&fallback)size=fallback;
+    if(!size&&!color)return [];
+    const k=JSON.stringify([normalized(color),normalized(size)]);
+    if(seen.has(k))return [];
+    seen.add(k);return [{color,size,stock:0}];
+  });
+  if(!variants.length&&fallback)variants.push({color:'',size:fallback,stock:0});
+  return {source_web_id:p.id,code:p.sku||p.model||'',title:p.name,brand:p.brand,category:p.category==='Sin categoría'?'':p.category,description:p.description,
+    list_price:p.listPrice||'',cash_price:p.cashPrice||'',transfer_price:p.transferPrice||'',visible:false,variants,
+    images:p.images.filter(i=>i.url.length<=1024&&/^https:\/\/yvelpgtmmrkiewogumtd[.]supabase[.]co\/storage\/v1\/object\/public\/sportime-products\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+[.](?:jpg|jpeg|png|webp|avif|gif)$/.test(i.url)).slice(0,8).map(i=>({url:i.url,alt:i.alt||'',color:''}))};
+}
+
+async function mountOnlineProducts(root,api,existing) {
   const h=(tag,attrs={},kids=[])=>{
     const e=document.createElement(tag);
     for(const [k,v] of Object.entries(attrs)){
@@ -1277,29 +1296,64 @@ async function mountOnlineProducts(root,api) {
   const textKey=x=>String(x??'').trim().toLocaleLowerCase('es');
   const optionKey=(color,size)=>JSON.stringify([textKey(color),textKey(size)]);
   const empty=()=>({code:'',title:'',brand:'',category:'',description:'',list_price:'',cash_price:'',transfer_price:'',visible:false,variants:[],images:[]});
-  const isSupplement=category=>/suplement|amino|creatina|prote[ií]na/i.test(category||'');
-  function fromRow(row){
-    const extra=row.product_web_details||{};
-    const colors=new Map((extra.fotos_por_color||[]).map(x=>[x.id,x.color]));
-    return {code:row.sku,title:row.name,brand:row.brand,category:row.category,description:extra.description||'',list_price:row.list_price||'',
-      cash_price:row.cash_price===row.list_price?'':row.cash_price,transfer_price:row.transfer_price===row.list_price?'':row.transfer_price,visible:extra.is_published,
-      variants:(row.product_variants||[]).map(v=>({id:v.id,color:v.color,size:v.size,stock:v.stock})),
-      images:(row.product_images||[]).map(i=>({url:i.public_url,alt:i.alt_text,color:colors.get(i.id)||''}))};
-  }
-  let items=await api.rpc('sportime_online_admin_v1',{}),selected=null,draft=empty(),baseline=JSON.stringify(draft),busy=false;
-  const current=()=>items.find(x=>x.id===selected),dirty=()=>JSON.stringify(draft)!==baseline;
+  const loadItems=async()=>{
+    const rows=await api.rpc('sportime_admin_web_items_v1',{p_id:null});
+    if(!Array.isArray(rows))throw Error('No se pudo abrir la lista de productos.');
+    return rows;
+  };
+  let items=await loadItems(),selected=null,legacyId=null,revision=null,draft=empty(),baseline=JSON.stringify(draft),busy=false,loadingItem=false;
+  const dirty=()=>JSON.stringify(draft)!==baseline;
   const panel=h('div',{}), live=h('p',{class:'swe-status',role:'status','aria-live':'polite'});
+  const warning=h('p',{class:'swe-status',role:'status','aria-live':'polite'});
   function message(text='',error=false){live.textContent=text;live.dataset.error=String(error);}
-  root.replaceChildren(h('div',{class:'swe'},[panel]));
-  function select(id,force=false){
-    if(busy)return;
+  let query='',token=0;
+  const choose=h('div',{class:'swe-items'}), count=h('p',{class:'swe-list-tip'});
+  const search=h('input',{type:'search','aria-label':'Buscar productos web',placeholder:'Buscar por nombre o código',oninput:e=>{query=e.target.value;renderList();}});
+  const createButton=btn('Nuevo producto',()=>void select(null),true);
+  const toolsBar=h('div',{class:'panel'},[h('div',{class:'swe-search'},[search,createButton]),count,choose,warning]);
+  root.replaceChildren(h('div',{class:'swe'},[h('div',{class:'admin-product-grid swe-layout'},[toolsBar,panel])]));
+  function renderList(){
+    const known=new Set(items.map(x=>textKey(x.code)).filter(Boolean));
+    const linked=new Set(items.map(x=>x.source_web_id).filter(Boolean));
+    const choices=[
+      ...items.map(x=>({id:x.id,name:x.title,code:x.code,legacy:false})),
+      ...existing.filter(x=>!linked.has(x.id)&&!known.has(textKey(x.sku||x.model))).map(x=>({id:x.id,name:x.name,code:x.sku||x.model,legacy:true}))
+    ];
+    const found=choices.filter(x=>textKey(x.name+' '+x.code).includes(textKey(query)));
+    count.textContent=choices.length?found.length+' de '+choices.length+' productos web':'Todavía no cargaste productos web.';
+    choose.replaceChildren(...found.map(x=>btn(x.name+(x.code?' · '+x.code:''),()=>void select(x.id,false,x.legacy),
+      selected===x.id||legacyId===x.id,{'aria-current':selected===x.id||legacyId===x.id?'true':undefined,disabled:busy||loadingItem})));
+    createButton.disabled=busy||loadingItem;
+  }
+  async function select(id,force=false,isLegacy=false){
+    if(busy||loadingItem)return;
     if(!force&&dirty()&&!globalThis.confirm('Hay cambios sin guardar. ¿Querés descartarlos?'))return;
-    selected=id;draft=current()?fromRow(current()):empty();baseline=JSON.stringify(draft);
-    message();renderForm();baseline=JSON.stringify(draft);stateLabelUpdate?.();
+    const thisToken=++token;
+    warning.textContent='';
+    let next=empty(), rev=null;
+    if(id&&isLegacy){
+      const source=existing.find(x=>x.id===id);
+      if(!source)return;
+      next=prepareExistingWebProduct(source);
+    }
+    if(id&&!isLegacy){
+      loadingItem=true;renderList();warning.textContent='Cargando producto…';panel.inert=true;
+      try {
+        const r=await api.rpc('sportime_admin_web_items_v1',{p_id:id});
+        if(!r?.draft||!Number.isInteger(r.revision))throw Error('No se encontró este producto.');
+        next=r.draft;rev=r.revision;
+      } catch (e) {
+        warning.textContent=e.message||'No se pudo cargar el producto.';
+        return;
+      } finally { loadingItem=false;panel.inert=false;renderList(); }
+    }
+    if(!root.isConnected||thisToken!==token)return;
+    warning.textContent='';selected=id&&!isLegacy?id:null;legacyId=isLegacy?id:null;revision=rev;draft=next;
+    baseline=JSON.stringify(draft);message();renderList();renderForm();baseline=JSON.stringify(draft);stateLabelUpdate?.();
   }
   let stateLabelUpdate;
   function renderForm(){
-    const published=current()?.product_web_details?.is_published===true;
+    const published=false;
     const summary=h('p',{class:'swe-tip',id:'swe-review','aria-live':'polite'});
     const pricePreview=h('p',{class:'swe-tip'});
     const stateLabel=h('span',{class:'swe-pill'});
@@ -1322,16 +1376,18 @@ async function mountOnlineProducts(root,api) {
     const article=field('Nombre del artículo',draft.title,v=>{draft.title=v;},'text',{maxlength:160,placeholder:'Ej.: Remera deportiva',required:true});
     const category=field('Categoría',draft.category,v=>{draft.category=v;renameOptions();},'text',{maxlength:80,placeholder:'Ej.: Indumentaria o Suplementos'});
     const webPrice=price('Precio web','list_price','Ej.: 18900');
-    const stockText=()=>isSupplement(draft.category)?'Presentación':'Talle o presentación';
+    const kind=()=>webProductKind(draft.category);
+    const stockText=()=>kind()==='clothing'?'Talle':kind()==='goods'?'Presentación':'Talle o presentación';
+    const example=()=>kind()==='goods'?'Ej.: Unidad, 500 g o 1 kg':'Ej.: M';
     const quickColor=field('Color para varias variantes','',()=>{},'text',{maxlength:80,placeholder:'Ej.: Rojo'});
     const quickSizes=field('Talles o presentaciones en lote','',()=>{},'text',{placeholder:'Ej.: S, M, L'});
     function renameOptions(){
       for(const [control,index] of optionNames){
         const title=stockText()+' '+(index+1);
         control.label.textContent=title;control.input.setAttribute('aria-label',title);
-        control.input.placeholder=isSupplement(draft.category)?'Ej.: 300 g':'Ej.: M';
+        control.input.placeholder=example();
       }
-      quickSizes.input.placeholder=isSupplement(draft.category)?'Ej.: 200 g, 300 g':'Ej.: S, M, L';
+      quickSizes.input.placeholder=kind()==='goods'?'Ej.: 250 g, 1 kg o Unidad':'Ej.: S, M, L';
     }
     function refresh(){
       const stock=draft.variants.reduce((sum,v)=>sum+(Number.isInteger(Number(v.stock))&&Number(v.stock)>0?Number(v.stock):0),0);
@@ -1350,7 +1406,7 @@ async function mountOnlineProducts(root,api) {
       optionNames.length=0;
       variantGrid.replaceChildren(...draft.variants.map((v,i)=>{
         const n=i+1, color=field('Color '+n,v.color,x=>{v.color=x;},'text',{maxlength:80,placeholder:'Ej.: Rojo',onchange:renderImages});
-        const size=field(stockText()+' '+n,v.size,x=>{v.size=x;},'text',{maxlength:80,placeholder:isSupplement(draft.category)?'Ej.: 300 g':'Ej.: M'});
+        const size=field(stockText()+' '+n,v.size,x=>{v.size=x;},'text',{maxlength:80,placeholder:example()});
         const stock=field('Stock web '+n,v.stock,x=>{v.stock=x;},'number',{min:0,step:1,inputmode:'numeric',required:true});
         optionNames.push([size,i]);
         return h('div',{class:'swe-row'},[h('b',{text:'Variante '+n}),h('div',{class:'form-grid'},[color.wrap,size.wrap,stock.wrap]),
@@ -1418,7 +1474,8 @@ async function mountOnlineProducts(root,api) {
     };
     const labels=['Datos','Precios','Variantes y stock','Fotos','Revisar'];
     const form=h('form',{class:'form swe-form',novalidate:true,onsubmit:e=>e.preventDefault()},[
-      h('div',{class:'swe-head'},[h('h2',{class:'swe-title',text:current()?.name||'Nuevo artículo web'}),stateLabel]),
+      h('div',{class:'swe-head'},[h('h2',{class:'swe-title',text:draft.title||'Nuevo producto web'}),stateLabel]),
+      legacyId?h('p',{class:'swe-req',text:'Completá los talles o presentaciones que falten. El stock web empieza en cero; la ficha publicada y el stock del local no cambian.'}):null,
       h('p',{class:'swe-req',text:'Podés ir directo a cualquier sección y guardar tus cambios sin completar todo.'}),
       h('nav',{class:'swe-nav','aria-label':'Secciones de carga'},labels.map((x,i)=>btn(x,()=>{
         const heading=panel.querySelector('#swe-step-'+(i+1));heading?.focus({preventScroll:true});heading?.parentElement.scrollIntoView({block:'start'});
@@ -1439,7 +1496,7 @@ async function mountOnlineProducts(root,api) {
     ]);
     panel.replaceChildren(form);renderVariants();renderImages();refresh();
     function lock(on){
-      busy=on;
+      busy=on;renderList();
       for(const control of form.querySelectorAll('input, textarea, select, button'))control.disabled=on;
       form.setAttribute('aria-busy',String(on));
     }
@@ -1478,18 +1535,18 @@ async function mountOnlineProducts(root,api) {
       lock(true);message(visible?'Guardando publicación…':'Guardando cambios…');
       let saved=false;
       try{
-        const r=await api.rpc('sportime_online_save_v1',{p_id:selected,p_revision:current()?.revision??null,p_form:normalized});
+        const r=await api.rpc('sportime_admin_web_save_v1',{p_id:selected,p_revision:revision,p_form:normalized});
         if(!r?.id)throw Error('No se recibió confirmación del guardado.');
         saved=true;
-        try{items=await api.rpc('sportime_online_admin_v1',{});}
+        try{items=await loadItems();}
         catch{baseline=JSON.stringify(draft);message('La ficha se guardó, pero no se actualizó el listado. Recargá Productos web antes de volver a editar.',true);return;}
-        busy=false;select(r.id,true);
+        busy=false;renderList();await select(r.id,true);
         message(visible?'Artículo publicado. Precio web: '+fmt(normalized.list_price)+'.':'Cambios guardados. No se publicaron en la tienda.');
       }catch(ex){message(ex.message||'No se pudo guardar el artículo.',true);}
       finally{if(saved&&busy){busy=false;}else lock(false);}
     }
   }
-  select(items[0]?.id??null,true);
+  await select(null,true);
 }
 
 async function compactPhoto(file){
