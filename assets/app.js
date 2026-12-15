@@ -545,7 +545,7 @@ function labeledInput(label, attrs = {}) {
   return node('label', { class: `field ${attrs.class || ''}` }, [node('span', { text: label }), input]);
 }
 
-function renderAuthForm(mode) {
+function renderAuthForm(mode, { confirmationPending = false } = {}) {
   const root = $('#account-content');
   const error = node('div', { class: 'form-error', role: 'alert' });
   if (mode === 'register') {
@@ -559,7 +559,7 @@ function renderAuthForm(mode) {
       try {
         const result = await api.signUp(String(data.get('email')).trim().toLowerCase(), password, metadata);
         if (result.access_token) { await afterLogin(); $('#account-dialog').close(); toast('Cuenta creada correctamente.', 'success'); }
-        else { renderAuthForm('login'); toast('Cuenta creada. Revisá tu correo para confirmarla.', 'success'); }
+        else { renderAuthForm('login', { confirmationPending: true }); }
       } catch (e) { error.textContent = friendlyError(e); }
       finally { loading(false); }
     } }, [
@@ -573,7 +573,8 @@ function renderAuthForm(mode) {
       node('small', { class: 'field-help', text: 'Usá al menos 10 caracteres. No reutilices una contraseña de otra cuenta.' }), error,
       node('button', { class: 'button primary', type: 'submit', text: 'CREAR CUENTA' })
     ]);
-    replace(root, authHeader('Creá una cuenta segura'), authTabs(mode), form);
+    replace(root, authHeader('Creá una cuenta segura'), authTabs(mode),
+      node('p', { class: 'auth-confirmation-note', text: 'Te vamos a enviar un correo con un enlace para confirmar tu cuenta antes de iniciar sesión.' }), form);
   } else {
     const form = node('form', { class: 'form', onsubmit: async event => {
       event.preventDefault(); error.textContent = '';
@@ -587,7 +588,8 @@ function renderAuthForm(mode) {
       node('button', { class: 'button primary', type: 'submit', text: 'INGRESAR' }),
       node('button', { class: 'button secondary', type: 'button', text: 'OLVIDÉ MI CONTRASEÑA', onclick: renderPasswordReset })
     ]);
-    replace(root, authHeader('Acceso a tu cuenta'), authTabs(mode), form);
+    replace(root, authHeader('Acceso a tu cuenta'), authTabs(mode),
+      confirmationPending ? node('p', { class: 'auth-confirmation-note', role: 'status', text: 'Revisá tu correo y tocá «Confirmar mi cuenta». Si no lo encontrás, fijate en la carpeta de spam.' }) : null, form);
   }
 }
 
@@ -1566,3 +1568,4 @@ async function compactPhoto(file){
 }
 
 }
+
