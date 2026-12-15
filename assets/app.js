@@ -8,7 +8,7 @@ const state = {
   query: '', category: 'Todos', loading: true, cloudError: '',
   adminTab: 'dashboard', adminProducts: [], adminOrders: [], adminProfiles: [],
   coupons: [], selectedAdminProduct: null, lastCatalogLoad: 0,
-  adminMenuOpen: false
+  adminMenuOpen: false, recentPurchase: null, checkoutSubmitting: false, receiptRequest: 0
 };
 
 function node(tag, props = {}, children = []) {
@@ -643,7 +643,7 @@ async function afterLogin() {
 
 async function logout() {
   loading(true, 'Cerrando sesión…');
-  try { await api.signOut(); state.profile = null; state.cart = []; state.orders = []; await loadSettings(); updateAccountHeader(); $('#account-dialog').close(); location.hash = '#inicio'; renderRoute(); toast('Sesión cerrada.', 'success'); }
+  try { await api.signOut(); state.profile = null; state.cart = []; state.orders = []; state.recentPurchase = null; await loadSettings(); updateAccountHeader(); $('#account-dialog').close(); location.hash = '#inicio'; renderRoute(); toast('Sesión cerrada.', 'success'); }
   finally { loading(false); }
 }
 
@@ -666,10 +666,15 @@ function orderPaymentLabel(order) {
   return ({ transfer: 'Transferencia', cash: 'Efectivo' })[order.payment_method] || order.payment_method || '-';
 }
 
+function receiptPath(id) {
+  return /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(String(id || '')) ? `#pedido?id=${id}` : '';
+}
+
 function orderCard(order) {
   return node('article', { class: 'order-card' }, [
     node('div', { class: 'order-head' }, [node('div', {}, [node('b', { text: `Pedido #${order.order_number}` }), node('div', { class: 'meta', text: formatDate(order.created_at) })]), node('div', {}, [node('span', { class: `status ${order.status}`, text: orderStatus(order.status) }), node('div', { class: 'price', text: money(order.total) })])]),
-    ...(order.order_items || []).map(item => node('div', { class: 'summary-line' }, [node('span', { text: `${item.quantity} × ${item.product_name} · ${item.variant_name || ''}` }), node('b', { text: money(item.line_total) })]))
+    ...(order.order_items || []).map(item => node('div', { class: 'summary-line' }, [node('span', { text: [`${item.quantity} × ${item.product_name}`, item.variant_name].filter(Boolean).join(' · ') }), node('b', { text: money(item.line_total) })])),
+    receiptPath(order.id) && node('a', { class: 'button secondary order-detail-action', href: receiptPath(order.id), text: 'Ver detalle', 'aria-label': `Ver detalle del pedido ${order.order_number}` })
   ]);
 }
 
@@ -677,7 +682,9 @@ async function renderAccountPage() {
   if (!api.user || !state.profile) { openAccount('login'); location.hash = '#inicio'; return; }
   const root = $('#app');
   replace(root, node('section', { class: 'section' }, node('div', { class: 'notice', text: 'Cargando tu cuenta…' })));
-  try { await loadMyOrders(); } catch (error) { toast(friendlyError(error), 'error'); }
+  let ordersFailed = false;
+  try { await loadMyOrders(); } catch { ordersFailed = true; }
+  if (location.hash.slice(1).split('?')[0] !== 'cuenta' || !state.profile) return;
   const formMessage = node('div', { class: 'form-error', role: 'alert' });
   const profileForm = node('form', { class: 'form', onsubmit: async event => {
     event.preventDefault(); const data = new FormData(event.currentTarget); loading(true, 'Guardando tus datos…');
@@ -689,7 +696,7 @@ async function renderAccountPage() {
   } }, [inputFromProfile('Nombre y apellido','full_name','text',true), inputFromProfile('Email','email','email'), inputFromProfile('WhatsApp','phone','tel',true), inputFromProfile('DNI','dni','text',true), inputFromProfile('Fecha de nacimiento','birth_date','date'), inputFromProfile('Dirección','address'), formMessage, node('button', { class: 'button primary', type: 'submit', text: 'GUARDAR DATOS' })]);
   replace(root, node('section', { class: 'section' }, [
     node('div', { class: 'section-head' }, node('div', {}, [node('h1', { text: 'Mi cuenta' }), node('p', { text: state.profile.email })])),
-    node('div', { class: 'account-grid' }, [node('div', { class: 'panel' }, [node('h2', { text: 'Mis datos' }), profileForm]), node('div', { class: 'panel' }, [node('h2', { text: 'Mis compras' }), state.orders.length ? state.orders.map(orderCard) : node('p', { class: 'meta', text: 'Todavía no realizaste compras.' })])])
+    node('div', { class: 'account-grid' }, [node('div', { class: 'panel' }, [node('h2', { text: 'Mis compras' }), ordersFailed ? node('p', { class: 'meta', text: 'No pudimos cargar tus pedidos. Volvé a intentar.' }) : state.orders.length ? state.orders.map(orderCard) : node('p', { class: 'meta', text: 'Todavía no realizaste compras.' })]), node('div', { class: 'panel' }, [node('h2', { text: 'Mis datos' }), profileForm])])
   ]));
 }
 
@@ -744,12 +751,19 @@ function renderCheckout() {
 
 async function submitCheckout(event) {
   event.preventDefault();
+  if (state.checkoutSubmitting) return;
   const form = event.currentTarget, data = new FormData(form), delivery = data.get('delivery'), payment = data.get('payment');
+  const buyerId = api.user?.id;
+  const checkoutHash = location.hash;
   form._message.textContent = '';
   if (delivery === 'shipping' && !String(data.get('shipping_address') || '').trim()) { form._message.textContent = 'Ingresá la dirección de entrega.'; return; }
   const items = state.cart.map(item => ({ variant_id: item.variant.id, quantity: item.quantity }));
+  const previewItems = state.cart.map(item => ({ product_name: item.product.name, variant_name: item.variant.name, quantity: item.quantity }));
+  const submit = form.querySelector('[type="submit"]');
   let token = sessionStorage.getItem('sportime.checkout.token');
   if (!token) { token = crypto.randomUUID(); sessionStorage.setItem('sportime.checkout.token', token); }
+  state.checkoutSubmitting = true;
+  if (submit) submit.disabled = true;
   loading(true, 'Validando stock y registrando pedido…');
   try {
     await api.rpc('update_my_sportime_profile', { p_full_name: data.get('full_name'), p_phone: data.get('phone'), p_dni: data.get('dni'), p_birth_date: state.profile.birth_date || null, p_address: data.get('billing_address') });
@@ -772,15 +786,131 @@ async function submitCheckout(event) {
       return;
     }
     sessionStorage.removeItem('sportime.checkout.token');
-    state.cart = []; updateCartCount(); await Promise.all([loadCatalog(false), loadMyOrders()]);
-    renderCheckoutSuccess(result, payment);
+    if (api.user?.id !== buyerId) return;
+    state.cart = [];
+    updateCartCount();
+    const receipt = { id: result.id, order_number: result.order_number, status: 'pending', total: result.total,
+      subtotal: result.subtotal, discount_amount: result.discount, coupon_code: result.coupon_code,
+      payment_method: payment, order_items: previewItems, delivery_data: { delivery,
+        address: delivery === 'shipping' ? String(data.get('shipping_address') || '').trim() : '',
+        notes: String(data.get('notes') || '').trim() } };
+    state.recentPurchase = { buyerId, receipt, fresh: true };
+    if (location.hash === checkoutHash) {
+      const route = receiptPath(receipt.id) || '#pedido';
+      history.replaceState(history.state, '', route);
+      renderRoute();
+    } else {
+      toast(`Pedido #${receipt.order_number} registrado. Podés verlo en Mis compras.`, 'success');
+    }
+    void loadCatalog(false).catch(() => {});
   } catch (error) { form._message.textContent = friendlyError(error); toast(friendlyError(error), 'error'); }
-  finally { loading(false); }
+  finally {
+    state.checkoutSubmitting = false;
+    if (submit?.isConnected) submit.disabled = false;
+    loading(false);
+  }
 }
 
-function renderCheckoutSuccess(result, payment) {
-  const transfer = payment === 'transfer' ? node('div', { class: 'notice' }, [node('h3', { text: 'Datos para transferir' }), node('p', { text: `Titular: ${state.settings.transfer_holder || '-'} · Alias: ${state.settings.transfer_alias || '-'} · CBU/CVU: ${state.settings.transfer_cbu || '-'}` }), node('p', { class: 'meta', text: 'Indicá el número de pedido al enviar el comprobante.' })]) : null;
-  replace($('#app'), node('section', { class: 'section' }, node('div', { class: 'panel' }, [node('span', { class: 'eyebrow', text: 'PEDIDO REGISTRADO' }), node('h1', { text: `Pedido #${result.order_number}` }), node('p', { text: `Total confirmado: ${money(result.total)}` }), result.discount > 0 && node('p', { text: `Descuento aplicado: ${money(result.discount)} (${result.coupon_code})` }), transfer, node('div', { class: 'button-row' }, [node('a', { class: 'button primary', href: '#cuenta', text: 'VER MIS COMPRAS' }), node('a', { class: 'button secondary', href: '#catalogo', text: 'SEGUIR COMPRANDO' })])])));
+function focusReceiptHeading() {
+  requestAnimationFrame(() => {
+    const heading = $('#purchase-heading');
+    const header = $('.site-header');
+    if (!heading || !location.hash.startsWith('#pedido')) return;
+    heading.focus({ preventScroll: true });
+    const offset = header && ['sticky','fixed'].includes(getComputedStyle(header).position) ? header.getBoundingClientRect().height : 0;
+    window.scrollTo({ top: Math.max(0, window.scrollY + (heading.closest('.receipt-head') || heading).getBoundingClientRect().top - offset - 12), left: 0, behavior: 'instant' });
+  });
+}
+
+function receiptValue(label, value) {
+  return node('div', { class: 'receipt-fact' }, [node('dt', { text: label }), node('dd', { text: value })]);
+}
+
+function receiptLine(label, value) {
+  return node('div', { class: 'summary-line' }, [node('span', { text: label }), node('strong', { text: value })]);
+}
+
+function renderReceipt(order, isFresh) {
+  const delivery = order.delivery_data || {};
+  const shipment = delivery.delivery === 'shipping';
+  const closed = ['cancelled','delivered'].includes(order.status);
+  const transfer = order.payment_method === 'transfer' && !closed && order.status === 'pending' && (isFresh || !isStaff()) &&
+    delivery.requested_payment !== 'mercado_pago_test' && (state.settings.transfer_alias || state.settings.transfer_cbu);
+  const subtitle = isFresh ? 'Tu pedido quedó registrado. Acá podés consultar los datos y el estado.' : (order.created_at ? formatDate(order.created_at) : '');
+  replace($('#app'), node('section', { class: 'section receipt-section', 'aria-labelledby': 'purchase-heading' }, [
+    node('div', { class: 'panel receipt-panel' }, [
+      node('header', { class: 'receipt-head' }, [
+        node('span', { class: 'eyebrow', text: isFresh ? 'PEDIDO REGISTRADO' : 'MIS COMPRAS' }),
+        node('h1', { id: 'purchase-heading', tabindex: '-1', text: `Pedido #${order.order_number}` }),
+        subtitle && node('p', { class: 'meta', text: subtitle }),
+        node('span', { class: `status ${order.status || 'pending'}`, text: orderStatus(order.status) })
+      ]),
+      node('dl', { class: 'receipt-facts' }, [
+        receiptValue('Pago elegido', orderPaymentLabel(order)),
+        receiptValue('Entrega', shipment ? 'Envío a domicilio' : delivery.delivery === 'pickup' ? 'Retiro en el local' : 'No informada'),
+        shipment && (delivery.address || order.shipping_address) && receiptValue('Dirección de entrega', delivery.address || order.shipping_address),
+        (delivery.notes || order.notes) && receiptValue('Indicaciones', delivery.notes || order.notes)
+      ]),
+      node('h2', { text: 'Productos' }),
+      ...(order.order_items?.length ? order.order_items.map(item => node('div', { class: 'summary-line receipt-item' }, [
+        node('span', {}, [node('b', { text: item.product_name }), node('small', { class: 'meta', text: [`Cantidad: ${item.quantity}`, item.variant_name].filter(Boolean).join(' · ') })]),
+        item.line_total != null && node('strong', { text: money(item.line_total) })
+      ])) : [node('p', { class: 'meta', text: 'No hay productos para mostrar en este pedido.' })]),
+      order.subtotal != null && Number(order.discount_amount) > 0 && receiptLine('Subtotal', money(order.subtotal)),
+      Number(order.discount_amount) > 0 && receiptLine(order.coupon_code ? `Descuento · ${order.coupon_code}` : 'Descuento', `−${money(order.discount_amount)}`),
+      node('div', { class: 'summary-line summary-total' }, [node('span', { text: shipment ? 'Total del pedido' : 'Total' }), node('strong', { text: money(order.total) })]),
+      shipment && node('p', { class: 'meta', text: 'El costo del envío se coordina antes del despacho.' }),
+      transfer && node('aside', { class: 'notice receipt-transfer' }, [
+        node('h3', { text: 'Datos para transferir' }),
+        node('p', { text: [state.settings.transfer_holder && `Titular: ${state.settings.transfer_holder}`,
+          state.settings.transfer_alias && `Alias: ${state.settings.transfer_alias}`,
+          state.settings.transfer_cbu && `CBU/CVU: ${state.settings.transfer_cbu}`].filter(Boolean).join(' · ') }),
+        node('p', { class: 'meta', text: 'Indicá el número de pedido al enviar el comprobante.' })
+      ]),
+      node('div', { class: 'button-row receipt-links' }, [
+        node('a', { class: 'button primary', href: '#cuenta', text: 'Mis compras' }),
+        node('a', { class: 'button secondary', href: '#catalogo', text: 'Seguir comprando' })
+      ])
+    ])
+  ]));
+}
+
+async function renderPurchasePage() {
+  const hash = location.hash;
+  const request = ++state.receiptRequest;
+  const id = new URLSearchParams(hash.split('?')[1] || '').get('id');
+  const buyerId = api.user?.id;
+  const recent = buyerId && state.recentPurchase?.buyerId === buyerId && (state.recentPurchase.receipt.id === id || (!id && state.recentPurchase.fresh)) ? state.recentPurchase : null;
+  const active = () => location.hash === hash && api.user?.id === buyerId && state.receiptRequest === request;
+  const message = (title, description, link) => {
+    replace($('#app'), node('section', { class: 'section receipt-section' }, node('div', { class: 'panel receipt-panel' }, [
+      node('h1', { id: 'purchase-heading', tabindex: '-1', text: title }), node('p', { text: description }), link
+    ])));
+    focusReceiptHeading();
+  };
+  const purchases = () => node('a', { class: 'button secondary', href: '#cuenta', text: 'Mis compras' });
+  if (!buyerId || !state.profile) return message('Detalle del pedido', 'Iniciá sesión con la cuenta con la que hiciste la compra.',
+    node('button', { class: 'button primary', type: 'button', text: 'Iniciar sesión', onclick: () => openAccount('login') }));
+  const isFresh = !!recent?.fresh;
+  if (recent) { renderReceipt(recent.receipt, isFresh); focusReceiptHeading(); }
+  else if (!receiptPath(id)) return message('Pedido no disponible', 'Buscá el pedido en tu cuenta.', purchases());
+  else message('Detalle del pedido', 'Cargando tu pedido…', purchases());
+  if (!receiptPath(id)) return;
+  try {
+    const rows = await api.rest('orders', { query: { select: 'id,order_number,created_at,status,subtotal,discount_amount,coupon_code,total,payment_method,delivery_data,order_items(quantity,product_name,variant_name,line_total)', id: `eq.${id}`, user_id: `eq.${buyerId}`, limit: '1' } });
+    if (!active()) return;
+    const order = rows[0];
+    if (!order) {
+      if (!recent) message('Pedido no disponible', 'No encontramos este pedido en tu cuenta.', purchases());
+      return;
+    }
+    const focus = !recent || document.activeElement?.id === 'purchase-heading';
+    renderReceipt(order, isFresh);
+    if (focus) focusReceiptHeading();
+    if (recent) state.recentPurchase = { buyerId, receipt: order, fresh: false };
+  } catch {
+    if (active() && !recent) message('No pudimos cargar el pedido', 'Volvé a intentar desde Mis compras.', purchases());
+  }
 }
 
 function setAdminMenu(open) {
@@ -1157,6 +1287,7 @@ function renderRoute() {
   if (route === 'catalogo') return renderCatalog();
   if (route === 'checkout') return renderCheckout();
   if (route === 'cuenta') return renderAccountPage();
+  if (route === 'pedido') return renderPurchasePage();
   if (route === 'admin') return renderAdmin();
   if (route === 'arrepentimiento') return renderWithdrawal();
   if (['contacto','envios','cambios','privacidad','terminos'].includes(route)) return renderStaticPage(route);
@@ -1187,18 +1318,18 @@ function bindShell() {
     history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
   });
   window.addEventListener('hashchange', () => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    if (location.hash.split('?')[0] !== '#pedido') window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     renderRoute();
   });
   window.addEventListener('resize', () => { if (innerWidth > 760 && state.adminMenuOpen) setAdminMenu(false); });
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'visible' && Date.now() - state.lastCatalogLoad > CONFIG.catalogRefreshMs) {
-      try { await loadCatalog(false); await loadCart(); renderCategories(); renderRoute(); } catch { /* se conserva el estado visible */ }
+      try { await loadCatalog(false); await loadCart(); renderCategories(); if (location.hash.split('?')[0] !== '#pedido') renderRoute(); } catch { /* se conserva el estado visible */ }
     }
   });
   setInterval(async () => {
     if (document.visibilityState !== 'visible') return;
-    try { await loadCatalog(false); await loadCart(); renderCategories(); renderRoute(); } catch { /* aviso de conexión principal */ }
+    try { await loadCatalog(false); await loadCart(); renderCategories(); if (location.hash.split('?')[0] !== '#pedido') renderRoute(); } catch { /* aviso de conexión principal */ }
   }, CONFIG.catalogRefreshMs);
 }
 

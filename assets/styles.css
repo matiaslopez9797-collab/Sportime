@@ -147,3 +147,28 @@ dialog{border:0;padding:0;background:transparent}.modal::backdrop,.drawer::backd
 }
 
 .auth-confirmation-note{margin:0 0 14px;padding:12px 14px;border:1px solid #dbe7c9;border-left:4px solid #7da822;border-radius:10px;background:#f3f8e9;color:#253017;font-size:.9rem;line-height:1.45}
+
+/* Confirmación y detalle del pedido, sin mover el diseño general del sitio. */
+.receipt-panel{max-width:760px;margin-inline:auto;min-width:0}
+.receipt-head{margin-bottom:18px}
+.receipt-head h1{margin:10px 0 4px;line-height:1.12;overflow-wrap:anywhere;font-size:clamp(24px,5vw,38px)}
+.receipt-head h1:focus{outline:none}
+.receipt-head p{margin:0 0 8px}
+.receipt-head .status{display:inline-block}
+.receipt-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 22px}
+.receipt-fact{padding:10px 12px;border-radius:12px;background:#f1f4f0;min-width:0}
+.receipt-fact dt{font-size:12px;font-weight:750;color:var(--muted)}
+.receipt-fact dd{font-weight:800;margin:4px 0 0;overflow-wrap:anywhere}
+.receipt-item{align-items:flex-start;border-bottom:1px solid var(--line)}
+.receipt-item small{display:block;margin-top:3px}
+.receipt-item strong{white-space:nowrap}
+.receipt-item span,.receipt-transfer p{overflow-wrap:anywhere}
+.receipt-links,.order-detail-action{margin-top:14px}
+@media (max-width:760px){.route-pedido .site-header{position:relative}}
+@media (max-width:490px){
+  .receipt-section{padding-top:12px}
+  .receipt-panel{padding:15px}
+  .receipt-links{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .receipt-links .button{display:flex;align-items:center;justify-content:center;text-align:center}
+  .receipt-facts{gap:7px}
+}
