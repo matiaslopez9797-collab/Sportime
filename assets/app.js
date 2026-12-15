@@ -806,18 +806,22 @@ async function renderAdmin() {
     node('b', { text: ({dashboard:'Resumen',products:'Productos',orders:'Pedidos',withdrawals:'Arrepentimientos',customers:'Clientes',settings:'Tienda',coupons:'Cupones'})[state.adminTab] || 'Administración' })
   ]);
   const backdrop = node('button', { class: `admin-backdrop ${state.adminMenuOpen ? 'show' : ''}`, type: 'button', 'aria-label': 'Cerrar menú', onclick: () => setAdminMenu(false) });
-  const productEditorPreview = state.adminTab === 'products' && isOwner()
-    ? node('section', { class: 'panel', 'aria-label': 'Nueva carga de productos' }, [
+  const editorRoot = state.adminTab === 'products' && isOwner()
+    ? node('section', { class: 'panel sportime-embedded-editor', 'aria-label': 'Nueva carga de productos web' }, [
         node('h2', { text: 'Nueva carga de productos web' }),
-        node('p', { class: 'meta', text: 'Probá precios, variantes y fotos en un borrador privado. Lo que guardes acá no se publica ni cambia el stock del local.' }),
-        node('a', { class: 'button primary', href: './productos-web-piloto.html?rev=piloto3', text: 'Probar la nueva carga' })
+        node('p', { class: 'meta', text: 'Guardá un borrador privado con precios, variantes y fotos. La tienda pública y el stock del local no cambian.' }),
+        node('div', { id: 'sportime-embedded-draft' }, node('p', { role: 'status', text: 'Cargando editor…' }))
+      ]) : null;
+  if (editorRoot) content.classList.remove('admin-main');
+  const adminContent = editorRoot
+    ? node('section', { class: 'admin-main' }, [
+        editorRoot, node('details', { class: 'panel sportime-existing-web-products' }, [
+          node('summary', { text: 'Ver productos web actuales' }), content
+        ])
       ])
-    : null;
-  if (productEditorPreview) content.classList.remove('admin-main');
-  const adminContent = productEditorPreview
-    ? node('section', { class: 'admin-main' }, [productEditorPreview, content])
     : content;
   replace(root, mobileBar, node('div', { class: 'admin-layout' }, [adminNav(), backdrop, adminContent]));
+  if (editorRoot) void mountSportimeAdminDraft(editorRoot.querySelector('#sportime-embedded-draft'), api);
   try {
     if (state.adminTab === 'dashboard') await adminDashboard(content);
     if (state.adminTab === 'products') await adminProducts(content);
@@ -1201,6 +1205,7 @@ function bindShell() {
 }
 
 async function bootstrap() {
+  if (location.hash === '#admin?seccion=productos') state.adminTab = 'products';
   let callbackType = null;
   try { callbackType = await api.consumeAuthCallback(); }
   catch (error) { toast(friendlyError(error), 'error'); }
@@ -1220,3 +1225,299 @@ async function bootstrap() {
 
 bindShell();
 bootstrap();
+
+
+async function mountSportimeAdminDraft(root, real) {
+  // Scope helpers to this editor; non-admin routes never fetch the draft.
+  if (!isOwner() || !real.user || !root) return;
+  if (!document.getElementById('sportime-carga-admin-css')) {
+    document.head.append(node('link', { id:'sportime-carga-admin-css', rel:'stylesheet', href:'./assets/carga-admin.css?v=1' }));
+  }
+  const asRow=({revision,draft:d})=>{
+    if(!d||!Number.isInteger(revision))throw Error('No se pudo leer el borrador.');
+    return {id:'borrador-piloto',revision,status:'draft',sku:d.code,name:d.title,brand:d.brand,category:d.category,
+      list_price:d.list_price,cash_price:d.cash_price,transfer_price:d.transfer_price,
+      product_web_details:{is_published:false,description:d.description,fotos_por_color:d.images.map((im,i)=>({id:String(i),color:im.color})),
+      }, product_variants:d.variants,
+      product_images:d.images.map((im,i)=>({id:String(i),public_url:im.url,alt_text:im.alt}))};
+  };
+  try {
+    await mountOnlineProducts(root,{rpc:async(name,args)=>{
+      if(name==='sportime_online_admin_v1')return [asRow(await real.rpc('sportime_pilot_draft_v1',{p_form:null,p_revision:null}))];
+      if(name==='sportime_online_save_v1'&&args.p_id==='borrador-piloto'&&args.p_form?.visible===false){
+        return {id:asRow(await real.rpc('sportime_pilot_draft_v1',{p_form:args.p_form,p_revision:args.p_revision})).id};
+      }
+      throw Error('El editor por ahora guarda un borrador privado.');
+    }});
+  } catch(err) {
+    if(!root.isConnected)return;
+    replace(root,node('p',{class:'notice danger',role:'alert',text:[401,403].includes(Number(err?.status))?'La carga nueva está habilitada solo para tu cuenta administradora autorizada.':'No pude abrir el borrador. Volvé a intentar.'}),
+      node('button',{class:'button secondary',type:'button',text:'Volver a intentar',onclick:()=>void mountSportimeAdminDraft(root,real)}));
+  }
+
+/* Admin web independiente. No escribe en el catálogo del local. */
+
+
+async function mountOnlineProducts(root,api) {
+  const h=(tag,attrs={},kids=[])=>{
+    const e=document.createElement(tag);
+    for(const [k,v] of Object.entries(attrs)){
+      if(k==='class')e.className=v;
+      else if(k==='text')e.textContent=v;
+      else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);
+      else if(k==='value')e.value=v;
+      else if(k==='disabled')e.disabled=v;
+      else if(v!==false&&v!=null)e.setAttribute(k,v===true?'':v);
+    }
+    for(const x of [].concat(kids))if(x)e.append(x);
+    return e;
+  };
+  const btn=(text,fn,primary=false,props={})=>h('button',{type:'button',class:'button '+(primary?'primary':'secondary'),text,onclick:fn,...props});
+  const fmt=v=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:2}).format(v);
+  const textKey=x=>String(x??'').trim().toLocaleLowerCase('es');
+  const optionKey=(color,size)=>JSON.stringify([textKey(color),textKey(size)]);
+  const empty=()=>({code:'',title:'',brand:'',category:'',description:'',list_price:'',cash_price:'',transfer_price:'',visible:false,variants:[],images:[]});
+  const isSupplement=category=>/suplement|amino|creatina|prote[ií]na/i.test(category||'');
+  function fromRow(row){
+    const extra=row.product_web_details||{};
+    const colors=new Map((extra.fotos_por_color||[]).map(x=>[x.id,x.color]));
+    return {code:row.sku,title:row.name,brand:row.brand,category:row.category,description:extra.description||'',list_price:row.list_price||'',
+      cash_price:row.cash_price===row.list_price?'':row.cash_price,transfer_price:row.transfer_price===row.list_price?'':row.transfer_price,visible:extra.is_published,
+      variants:(row.product_variants||[]).map(v=>({id:v.id,color:v.color,size:v.size,stock:v.stock})),
+      images:(row.product_images||[]).map(i=>({url:i.public_url,alt:i.alt_text,color:colors.get(i.id)||''}))};
+  }
+  let items=await api.rpc('sportime_online_admin_v1',{}),selected=null,draft=empty(),baseline=JSON.stringify(draft),busy=false,query='';
+  const current=()=>items.find(x=>x.id===selected),dirty=()=>JSON.stringify(draft)!==baseline;
+  const panel=h('div',{class:'panel'}), list=h('div',{class:'swe-items'}), live=h('p',{class:'swe-status',role:'status','aria-live':'polite'});
+  function message(text='',error=false){live.textContent=text;live.dataset.error=String(error);}
+  const itemCount=h('p',{class:'swe-list-tip'});
+  const search=h('input',{type:'search','aria-label':'Buscar un artículo web',placeholder:'Buscar por nombre o código',oninput:e=>{query=e.target.value;renderList();}});
+  root.replaceChildren(h('div',{class:'swe'},[
+    h('h1',{class:'swe-title',text:'Productos web'}),h('p',{class:'swe-intro meta',text:'Cargá solo lo que quieras vender online. Lo que cambies acá no modifica el stock ni los precios del local.'}),
+    h('div',{class:'swe-search'},[search]),
+    h('div',{class:'admin-product-grid swe-layout'},[h('div',{class:'panel'},[itemCount,list]),panel])
+  ]));
+  function select(id,force=false){
+    if(busy)return;
+    if(!force&&dirty()&&!globalThis.confirm('Hay cambios sin guardar. ¿Querés descartarlos?'))return;
+    selected=id;draft=current()?fromRow(current()):empty();baseline=JSON.stringify(draft);
+    message();renderList();renderForm();
+  }
+  function renderList(){
+    const shown=items.filter(p=>textKey(p.name+' '+p.sku).includes(textKey(query)));
+    itemCount.textContent=items.length?shown.length+' de '+items.length+' artículos web':'Tu catálogo web';
+    list.replaceChildren(...(shown.length?shown.map(p=>{
+      const b=btn(p.name+' · '+(p.status==='published'?'Publicado':'Borrador'),()=>select(p.id),selected===p.id,{'aria-current':selected===p.id?'true':undefined});
+      return b;
+    }):[h('p',{class:'meta',text:items.length?'No se encontraron artículos.':'No hay artículos web. Cargá solo lo que quieras vender.'})]));
+  }
+  function renderForm(){
+    const published=current()?.product_web_details?.is_published===true;
+    const summary=h('p',{class:'swe-tip',id:'swe-review','aria-live':'polite'});
+    const pricePreview=h('p',{class:'swe-tip'});
+    const stateLabel=h('span',{class:'swe-pill'});
+    const variantGrid=h('div',{}),imageGrid=h('div',{class:'image-admin-grid'});
+    const optionNames=[];
+    const field=(title,value,change,type='text',more={})=>{
+      const label=h('span',{text:title});
+      const input=h(type==='textarea'?'textarea':'input',{'aria-label':title,type:type==='textarea'?null:type,value,...more,
+        oninput:e=>{
+          e.target.removeAttribute('aria-invalid');e.target.removeAttribute('aria-describedby');
+          e.target.parentElement.querySelector('.swe-error')?.remove();
+          change(e.target.value);refresh();
+        }});
+      if(type==='textarea')input.value=value;
+      const wrap=h('label',{class:'field'},[label,input]);return {wrap,label,input};
+    };
+    const price=(label,k,placeholder)=>field(label,draft[k],v=>{draft[k]=v;},'number',{min:'0',step:'.01',inputmode:'decimal',placeholder});
+    const code=field('Código web',draft.code,v=>{draft.code=v;},'text',{maxlength:80,placeholder:'Ej.: REM-001',required:true});
+    const article=field('Nombre del artículo',draft.title,v=>{draft.title=v;},'text',{maxlength:160,placeholder:'Ej.: Remera deportiva',required:true});
+    const category=field('Categoría',draft.category,v=>{draft.category=v;renameOptions();},'text',{maxlength:80,placeholder:'Ej.: Indumentaria o Suplementos'});
+    const webPrice=price('Precio web','list_price','Ej.: 18900');
+    const stockText=()=>isSupplement(draft.category)?'Presentación':'Talle o presentación';
+    const quickColor=field('Color para varias variantes','',()=>{},'text',{maxlength:80,placeholder:'Ej.: Rojo'});
+    const quickSizes=field('Talles o presentaciones en lote','',()=>{},'text',{placeholder:'Ej.: S, M, L'});
+    function renameOptions(){
+      for(const [control,index] of optionNames){
+        const title=stockText()+' '+(index+1);
+        control.label.textContent=title;control.input.setAttribute('aria-label',title);
+        control.input.placeholder=isSupplement(draft.category)?'Ej.: 300 g':'Ej.: M';
+      }
+      quickSizes.input.placeholder=isSupplement(draft.category)?'Ej.: 200 g, 300 g':'Ej.: S, M, L';
+    }
+    function refresh(){
+      const stock=draft.variants.reduce((sum,v)=>sum+(Number.isInteger(Number(v.stock))&&Number(v.stock)>0?Number(v.stock):0),0);
+      const missing=[];
+      if(!draft.code.trim())missing.push('código');
+      if(!draft.title.trim())missing.push('nombre');
+      if(!(Number(draft.list_price)>0))missing.push('precio web');
+      if(!draft.variants.length)missing.push('una variante');
+      const explicit=v=>String(v??'').trim()!=='';
+      const base=Number(draft.list_price);
+      pricePreview.textContent=base>0?'Precio base: '+fmt(base)+' · Efectivo: '+fmt(explicit(draft.cash_price)?draft.cash_price:base)+' · Transferencia: '+fmt(explicit(draft.transfer_price)?draft.transfer_price:base):'Si no completás efectivo o transferencia, se usa el precio web.';
+      stateLabel.textContent=dirty()?'Cambios sin guardar':published?'Publicado':selected?'Borrador':'Nuevo';
+      summary.textContent=draft.variants.length+' variante(s) · '+stock+' unidad(es) web · '+draft.images.length+' foto(s). '+(missing.length?'Para una ficha completa falta: '+missing.join(', ')+'.':stock?'Datos básicos completos.':'Stock web en cero: el borrador no tiene disponibilidad.');
+    }
+    function renderVariants(){
+      optionNames.length=0;
+      variantGrid.replaceChildren(...draft.variants.map((v,i)=>{
+        const n=i+1, color=field('Color '+n,v.color,x=>{v.color=x;},'text',{maxlength:80,placeholder:'Ej.: Rojo',onchange:renderImages});
+        const size=field(stockText()+' '+n,v.size,x=>{v.size=x;},'text',{maxlength:80,placeholder:isSupplement(draft.category)?'Ej.: 300 g':'Ej.: M'});
+        const stock=field('Stock web '+n,v.stock,x=>{v.stock=x;},'number',{min:0,step:1,inputmode:'numeric',required:true});
+        optionNames.push([size,i]);
+        return h('div',{class:'swe-row'},[h('b',{text:'Variante '+n}),h('div',{class:'form-grid'},[color.wrap,size.wrap,stock.wrap]),
+          btn('Quitar variante '+n,()=>{if(busy)return;draft.variants.splice(i,1);renderVariants();renderImages();refresh();})]);
+      }));
+    }
+    function addOne(){
+      if(busy||draft.variants.length>=150)return;
+      draft.variants.push({color:'',size:'',stock:0});renderVariants();refresh();
+      variantGrid.lastElementChild?.querySelector('input')?.focus();
+    }
+    function addBatch(){
+      if(busy)return;
+      const color=quickColor.input.value.trim();
+      const sizes=quickSizes.input.value.split(/[,;\n]+/).map(x=>x.trim()).filter(Boolean);
+      if(!sizes.length){message('Escribí al menos un talle o presentación para agregar.',true);quickSizes.input.focus();return;}
+      if(sizes.some(x=>x.length>80)){message('Cada talle o presentación puede tener hasta 80 caracteres.',true);quickSizes.input.focus();return;}
+      const keys=new Set(draft.variants.map(v=>optionKey(v.color,v.size)));
+      const added=[];
+      for(const size of sizes){
+        const key=optionKey(color,size);
+        if(!keys.has(key)){keys.add(key);added.push({color,size,stock:0});}
+      }
+      if(draft.variants.length+added.length>150){message('Podés cargar hasta 150 variantes por artículo.',true);return;}
+      draft.variants.push(...added);renderVariants();renderImages();refresh();
+      quickSizes.input.value='';
+      message(added.length?'Agregaste '+added.length+' variante(s) con stock en cero. Completá las cantidades en las filas.':'Esas combinaciones ya estaban cargadas.');
+    }
+    function renderImages(){
+      const colors=[...new Map(draft.variants.filter(v=>textKey(v.color)).map(v=>[textKey(v.color),v.color.trim()])).values()];
+      imageGrid.replaceChildren(...draft.images.map((im,i)=>{
+        const exact=colors.find(c=>textKey(c)===textKey(im.color));
+        const sel=h('select',{'aria-label':'Color de foto '+(i+1),onchange:e=>{im.color=e.target.value;refresh();}},[
+          h('option',{value:'',text:'Foto general'}),...colors.map(c=>h('option',{value:c,text:c})),
+          im.color&&!exact?h('option',{value:im.color,text:im.color+' (color quitado; elegí otro)'}):null]);
+        sel.value=exact||im.color||'';
+        return h('div',{class:'image-admin'},[h('img',{src:im.url,alt:im.alt||draft.title||'Vista previa',loading:'lazy'}),
+          h('b',{text:i?'Foto '+(i+1):'Portada del catálogo'}),sel,
+          i?btn('Usar de portada',()=>{if(busy)return;draft.images.unshift(...draft.images.splice(i,1));renderImages();refresh();}):null,
+          i>1?btn('Subir posición',()=>{if(busy)return;[draft.images[i-1],draft.images[i]]=[draft.images[i],draft.images[i-1]];renderImages();refresh();}):null,
+          btn('Quitar de la ficha',()=>{if(busy)return;draft.images.splice(i,1);renderImages();refresh();})]);
+      }));
+    }
+    const picker=h('input',{type:'file',accept:'image/jpeg,image/png,image/webp',multiple:true,'aria-label':'Elegir fotos web',onchange:async e=>{
+      if(busy)return;
+      const input=e.currentTarget,files=[...input.files];
+      if(!files.length)return;
+      if(files.length+draft.images.length>8){message('Podés usar hasta 8 fotos.',true);input.value='';return;}
+      if(files.some(file=>file.size>8*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))){
+        message('Usá JPG, PNG o WebP de hasta 8 MB por foto.',true);input.value='';return;
+      }
+      lock(true);message('Cargando fotos…');
+      try{
+        for(const file of files){
+          const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type],path='online/'+crypto.randomUUID()+'.'+ext;
+          draft.images.push({url:await compactPhoto(file),alt:draft.title,color:''});
+        }
+        message('Fotos cargadas. Elegí el color de cada una y guardá la ficha.');
+      }catch(ex){message(ex.message||'No se pudieron subir todas las fotos.',true);}
+      finally{input.value='';renderImages();refresh();lock(false);}
+    }});
+    const section=(n,title,help,children)=>{
+      const heading=h('h3',{id:'swe-step-'+n,tabindex:'-1'},[h('span',{class:'swe-number','aria-hidden':'true',text:n}),h('span',{text:title})]);
+      return h('section',{class:'swe-section','aria-labelledby':'swe-step-'+n},[heading,h('p',{class:'swe-tip',text:help}),...children]);
+    };
+    const labels=['Datos','Precios','Variantes y stock','Fotos','Revisar'];
+    const form=h('form',{class:'form swe-form',novalidate:true,onsubmit:e=>e.preventDefault()},[
+      h('div',{class:'swe-head'},[h('h2',{class:'swe-title',text:current()?.name||'Nuevo artículo web'}),stateLabel]),
+      h('p',{class:'swe-req',text:'Podés ir directo a cualquier sección. No necesitás completar todo para guardar un borrador.'}),
+      h('nav',{class:'swe-nav','aria-label':'Secciones de carga'},labels.map((x,i)=>btn(x,()=>{
+        const heading=panel.querySelector('#swe-step-'+(i+1));heading?.focus({preventScroll:true});heading?.parentElement.scrollIntoView({block:'start'});
+      }))),
+      section(1,'Datos del producto','Código y nombre son obligatorios. El código es propio de la tienda web.',[
+        h('div',{class:'form-grid'},[code.wrap,article.wrap]),
+        h('div',{class:'form-grid'},[field('Marca',draft.brand,v=>{draft.brand=v;},'text',{maxlength:80,placeholder:'Ej.: Sportime'}).wrap,category.wrap]),
+        field('Descripción',draft.description,v=>{draft.description=v;},'textarea',{rows:3,maxlength:8000,placeholder:'Ej.: Tela liviana, corte regular.'}).wrap]),
+      section(2,'Precios web','Cargá el precio de lista en pesos. Los otros dos son opcionales.',[
+        h('div',{class:'form-grid swe-three'},[webPrice.wrap,price('Efectivo (opcional)','cash_price','Si queda vacío, precio web').wrap,price('Transferencia (opcional)','transfer_price','Si queda vacío, precio web').wrap]),pricePreview]),
+      section(3,'Variantes y stock web','Cargá una cantidad por cada combinación. Si el artículo es único, agregá una variante y dejá vacíos el color y el talle.',[
+        h('div',{class:'swe-fast'},[h('b',{text:'Carga rápida por color'}),h('p',{class:'swe-tip',text:'Ejemplo: Rojo + S, M, L crea tres variantes separadas con stock en cero.'}),
+          h('div',{class:'form-grid'},[quickColor.wrap,quickSizes.wrap]),btn('Agregar combinaciones',addBatch)]),
+        variantGrid,btn('Agregar variante',addOne)]),
+      section(4,'Fotos del producto','Subí hasta 8 fotos. Asignales color para que aparezcan al seleccionarlo. La primera es la portada; una foto general no reemplaza una de otro color.',[h('label',{class:'button secondary swe-file'},[h('span',{text:'Elegir fotos'}),picker]),imageGrid]),
+      section(5,'Revisar y guardar','Los datos y las fotos de esta prueba son privados. No hay opción de publicar.',[
+        summary,live,h('div',{class:'swe-actions'},[btn('Guardar borrador',()=>void save(false),true)])])
+    ]);
+    panel.replaceChildren(form);renderVariants();renderImages();refresh();
+    function lock(on){
+      busy=on;
+      for(const control of form.querySelectorAll('input, textarea, select, button'))control.disabled=on;
+      form.setAttribute('aria-busy',String(on));
+    }
+    function problem(text,input){
+      message(text,true);
+      if(input){
+        panel.querySelector('.swe-error')?.remove();
+        for(const element of panel.querySelectorAll('[aria-invalid="true"]')){
+          element.removeAttribute('aria-invalid');element.removeAttribute('aria-describedby');
+        }
+        const error=h('span',{id:'swe-field-error',class:'swe-error',text});
+        input.after(error);input.setAttribute('aria-invalid','true');input.setAttribute('aria-describedby',error.id);
+        input.focus();input.scrollIntoView({block:'center'});
+      }
+    }
+    async function save(visible){
+      if(busy)return;
+      if(!draft.code.trim())return problem('Completá el código web.',code.input);
+      if(!draft.title.trim())return problem('Completá el nombre del artículo.',article.input);
+      const invalid=[...form.querySelectorAll('input[type="number"]')].find(input=>!input.validity.valid);
+      if(invalid)return problem('Revisá el valor de «'+invalid.getAttribute('aria-label')+'».',invalid);
+      if(visible&&!(Number(draft.list_price)>0))return problem('Para publicar, cargá un precio web mayor que cero.',webPrice.input);
+      if(visible&&!draft.variants.length){problem('Para publicar, agregá al menos una variante.');panel.querySelector('#swe-step-3')?.focus();return;}
+      const vkeys=new Set();
+      for(const [i,v] of draft.variants.entries()){
+        const k=optionKey(v.color,v.size);
+        if(vkeys.has(k))return problem('La variante '+(i+1)+' repite una combinación de color y talle.',variantGrid.children[i]?.querySelector('input'));
+        vkeys.add(k);
+      }
+      const colors=new Set(draft.variants.map(v=>textKey(v.color)));
+      const unlinked=draft.images.findIndex(im=>textKey(im.color)&&!colors.has(textKey(im.color)));
+      if(unlinked>=0)return problem('La foto '+(unlinked+1)+' tiene un color que ya no está en las variantes.',imageGrid.children[unlinked]?.querySelector('select'));
+      if(published&&!visible&&!globalThis.confirm('¿Querés quitar esta ficha de la tienda y conservarla como borrador?'))return;
+      const normalized=structuredClone(draft);normalized.code=normalized.code.trim();normalized.title=normalized.title.trim();normalized.visible=visible;
+      normalized.variants=normalized.variants.map(v=>({...v,color:v.color.trim(),size:v.size.trim(),stock:Number(v.stock)}));
+      lock(true);message(visible?'Guardando publicación…':'Guardando borrador…');
+      let saved=false;
+      try{
+        const r=await api.rpc('sportime_online_save_v1',{p_id:selected,p_revision:current()?.revision??null,p_form:normalized});
+        if(!r?.id)throw Error('No se recibió confirmación del guardado.');
+        saved=true;
+        try{items=await api.rpc('sportime_online_admin_v1',{});}
+        catch{baseline=JSON.stringify(draft);message('La ficha se guardó, pero no se actualizó el listado. Recargá Productos web antes de volver a editar.',true);return;}
+        busy=false;select(r.id,true);
+        message(visible?'Artículo publicado. Precio web: '+fmt(normalized.list_price)+'.':'Borrador guardado. No es visible en la tienda.');
+      }catch(ex){message(ex.message||'No se pudo guardar el artículo.',true);}
+      finally{if(saved&&busy){busy=false;}else lock(false);}
+    }
+  }
+  select(items[0]?.id??null,true);
+}
+
+async function compactPhoto(file){
+ const object=URL.createObjectURL(file);
+ try{
+  const img=new Image();
+  await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('No se pudo abrir esta foto.'));img.src=object;});
+  const scale=Math.min(1,1050/Math.max(img.naturalWidth,img.naturalHeight));
+  const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));
+  const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  for(const quality of [.85,.75,.65,.52,.4]){
+    const image=canvas.toDataURL('image/jpeg',quality);
+    if(image.startsWith('data:image/jpeg;base64,')&&image.length<=370000)return image;
+  }
+  throw Error('Esta foto no se pudo preparar. Probá con una más chica.');
+ }finally{URL.revokeObjectURL(object);}
+}
+
+}
