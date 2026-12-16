@@ -1,0 +1,10 @@
+.payment-actual { justify-content:center; align-items:center; }
+.payment-actual strong { font-size:.83rem; }
+.payment-proximamente { padding-block: 6px 18px; text-align:center; }
+.payment-proximamente > p { margin:0 0 10px; font-size:.84rem; color:#dce3dd; }
+.payment-logo-list { display:flex; flex-wrap:wrap; justify-content:center; gap:7px; list-style:none; padding:0; margin:0; }
+.payment-logo-list li { display:grid; place-items:center; width:58px; height:36px; border-radius:6px; padding:4px; background:#fff; }
+.payment-logo-list img { display:block; width:48px; height:27px; object-fit:contain; }
+@media (max-width:480px) {
+  .payment-logo-list { max-width:198px; margin-inline:auto; }
+}
