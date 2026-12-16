@@ -11,3 +11,23 @@
     box-shadow: none;
   }
 }
+
+/* El desplegable sale del formulario: no recortar sus opciones. */
+#search-form { overflow: visible; }
+#search-form:focus-within { z-index: 95; }
+#search-form .search-suggestion {
+  background: #fff;
+  color: #111;
+  padding: 7px 10px;
+  border-radius: 0;
+  border-bottom: 1px solid #e6ebe7;
+}
+#search-form .search-suggestion:hover,
+#search-form .search-suggestion:focus-visible,
+#search-form .search-suggestion[aria-selected="true"] { background: #f1fad9; }
+#search-form .search-suggestion:last-child { border-bottom: 0; }
+@media (max-width: 760px) {
+  #search-suggestions { max-height: min(138px, 42dvh); }
+  #search-form .search-suggestion { min-height: 44px; grid-template-columns: 29px minmax(0, 1fr); }
+  #search-form .search-suggestion-image { width: 28px; height: 28px; }
+}
