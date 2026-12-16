@@ -23,7 +23,7 @@
   <link rel="icon" href="./assets/sportime-logo-color.png" type="image/png">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./assets/styles.css?v=3.10">
-  <script type="module" src="./assets/app.js?v=3.10"></script>
+  <script type="module" src="./assets/app-catalogo.js?v=3.11"></script>
 </head>
 <body>
   <a class="skip-link" href="#contenido">Saltar al contenido</a>
@@ -36,7 +36,7 @@
       </a>
       <form id="search-form" class="search" role="search">
         <label class="sr-only" for="search-input">Buscar productos</label>
-        <input id="search-input" name="q" type="search" autocomplete="off" maxlength="80" placeholder="Buscar por producto o marca" aria-autocomplete="list" aria-controls="search-suggestions" aria-expanded="false">
+        <input id="search-input" name="q" type="search" role="combobox" autocomplete="off" maxlength="80" placeholder="Buscar producto, marca o categoría" aria-autocomplete="list" aria-controls="search-suggestions" aria-expanded="false">
         <button type="submit">Buscar</button>
         <div id="search-suggestions" class="search-suggestions" role="listbox" aria-label="Productos sugeridos" hidden></div>
       </form>
@@ -63,7 +63,7 @@
   <footer class="site-footer">
     <div class="shell footer-grid">
       <div class="footer-brand-column"><img class="footer-logo" src="./assets/sportime-logo-color.png" alt="SPORTIME"><p>Suplementos, indumentaria y accesorios deportivos.</p><p id="legal-identity"></p><div class="social-links"><a href="#contacto" aria-label="Instagram">◎</a><a href="#contacto" aria-label="Facebook">f</a></div></div>
-      <div><h2>PRODUCTOS</h2><a href="#catalogo">Indumentaria</a><a href="#catalogo">Suplementos</a><a href="#catalogo">Shakers y botellas</a><a href="#catalogo">Accesorios</a></div>
+      <div><h2>PRODUCTOS</h2><a href="#catalogo" data-storefront-category="INDUMENTARIA">Indumentaria</a><a href="#catalogo" data-storefront-category="SUPLEMENTOS">Suplementos</a><a href="#catalogo" data-storefront-category="ACCESORIOS">Accesorios</a></div>
       <div><h2>AYUDA</h2><a href="#contacto">Contacto</a><a href="#envios">Envíos y retiros</a><a href="#cambios">Cambios y devoluciones</a><a href="#privacidad">Privacidad</a><a href="#terminos">Términos de compra</a><a href="#arrepentimiento">Botón de arrepentimiento</a></div>
       <div><h2>COMPRA SEGURA</h2><p>Precios, variantes y disponibilidad se validan nuevamente antes de confirmar.</p><a href="#contacto">Consultar por WhatsApp</a></div>
       <div class="newsletter"><h2>COMUNIDAD SPORTIME</h2><p>Recibí novedades, lanzamientos y promociones.</p><form id="newsletter-form"><label class="sr-only" for="newsletter-email">Email</label><input id="newsletter-email" type="email" placeholder="Tu email" required><button type="submit">SUMARME</button></form></div>
