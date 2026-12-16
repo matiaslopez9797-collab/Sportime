@@ -1,0 +1,13 @@
+/* En móviles, el menú ocupa su alto real y no queda recortado por el encabezado. */
+@media (max-width: 760px) {
+  .site-header { overflow: visible; }
+  .category-menu[open] > .category-menu-panel {
+    position: static;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    max-height: min(55vh, 260px);
+    margin-top: 8px;
+    box-shadow: none;
+  }
+}
