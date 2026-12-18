@@ -51,3 +51,16 @@
 .store-whatsapp:hover { background: #08603c; }
 .store-whatsapp:focus-visible { outline: 2px solid #111; outline-offset: 4px; }
 .has-store-whatsapp .site-footer { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+
+/* Ayuda pública y enlaces legales del pie. */
+@media (min-width: 981px) {
+  .site-footer .footer-grid { grid-template-columns: 1.25fr .9fr 1.1fr 1.1fr; }
+}
+.site-footer .footer-legal-links h2 { color: #cbd2cd; }
+.help-panel { max-width: 760px; margin-inline: auto; }
+.help-section + .help-section { border-top: 1px solid #d8e0dc; margin-top: 22px; padding-top: 18px; }
+.help-section h2 { font-size: 1.15rem; margin: 0 0 8px; }
+.help-panel .legal-copy { white-space: pre-line; }
+.help-actions { margin-top: 14px; }
+.help-actions:empty { display: none; }
+.help-inline-link { text-decoration: underline; text-underline-offset: 3px; }

@@ -437,17 +437,81 @@ function renderCloudError() {
   ])));
 }
 
+const STORE_LOCATION = {
+  address: 'Av. San Martín 853, Granadero Baigorria, Santa Fe',
+  maps: 'https://maps.app.goo.gl/5gZvST6VyyXJJ5S77'
+};
+
+function directionsLink() {
+  return node('a', {
+    class: 'button secondary', href: STORE_LOCATION.maps, target: '_blank',
+    rel: 'noopener noreferrer', text: 'Cómo llegar'
+  });
+}
+
+function helpWhatsApp(label) {
+  const url = storeWhatsAppUrl();
+  return url && node('a', {
+    class: 'button primary', href: url, target: '_blank', rel: 'noopener noreferrer', text: label
+  });
+}
+
 function renderStaticPage(kind) {
   const defaultPrivacy = 'SPORTIME utiliza los datos solicitados para administrar cuentas, reservas, pedidos, entregas y atención posventa. Podés solicitar acceso, rectificación o supresión mediante los canales de contacto publicados. Las credenciales se gestionan con Supabase Auth y nunca se guardan como texto dentro de la página.';
   const defaultTerms = `Vendedor: ${state.settings.business_name || state.settings.store_name || 'SPORTIME'}${state.settings.cuit ? ` · CUIT ${state.settings.cuit}` : ''}. Los precios, el stock y el total se validan al confirmar el pedido. La compra queda sujeta a la forma de entrega, pago, cambios y devoluciones informadas en esta tienda.`;
-  const data = {
-    contacto: ['Contacto', `WhatsApp: ${state.settings.whatsapp || 'a configurar'} · Email: ${state.settings.email || 'a configurar'} · ${state.settings.address || ''}`],
-    envios: ['Envíos y retiros', state.settings.shipping_policy || 'Podés retirar en el local o coordinar un envío. El costo y el plazo se confirman antes del despacho.'],
-    cambios: ['Cambios y devoluciones', state.settings.returns_policy || 'Conservá el producto sin uso, con etiquetas y comprobante. Contactanos para coordinar el cambio o la devolución.'],
-    privacidad: ['Privacidad y datos personales', state.settings.privacy_policy || defaultPrivacy],
-    terminos: ['Términos de compra', state.settings.terms_policy || defaultTerms]
-  }[kind] || ['Información', 'Sección no disponible.'];
-  replace($('#app'), node('section', { class: 'section' }, node('div', { class: 'panel' }, [node('h1', { text: data[0] }), node('p', { class: 'legal-copy', text: data[1] }), kind === 'contacto' && node('button', { class: 'button primary', text: 'ABRIR WHATSAPP', onclick: openWhatsApp })])));
+  const copy = text => node('p', { class: 'legal-copy', text });
+  const section = (title, children) => node('section', { class: 'help-section' }, [
+    node('h2', { text: title }), ...children
+  ]);
+  const actions = (...children) => node('div', { class: 'button-row help-actions' }, children);
+  let title;
+  let content;
+  if (kind === 'contacto') {
+    title = 'Contacto';
+    const raw = String(state.settings.whatsapp || '').replace(/\D/g, '');
+    const phone = raw === '5493413953728' ? '+54 9 341 395-3728' : (raw ? '+' + raw : '');
+    const email = String(state.settings.email || '').trim();
+    content = [
+      section('Atención por WhatsApp', [
+        copy(phone ? 'Escribinos al ' + phone + ' para consultar por productos, pedidos o cambios.' : 'Consultá en el local por productos, pedidos o cambios.'),
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && copy('Correo electrónico: ' + email),
+        actions(helpWhatsApp('Abrir WhatsApp'))
+      ]),
+      section('Nuestro local', [copy(STORE_LOCATION.address), actions(directionsLink())])
+    ];
+  } else if (kind === 'envios') {
+    title = 'Envíos y retiros';
+    const shipping = String(state.settings.shipping_policy || '').trim();
+    content = [
+      section('Retiro en el local', [
+        copy('Elegí «Retiro en el local» al hacer tu pedido. Te avisamos cuando esté listo para retirar.'),
+        copy(STORE_LOCATION.address), actions(directionsLink())
+      ]),
+      section('Envío a domicilio', [
+        copy(shipping || 'Elegí «Envío a domicilio» al hacer tu pedido. Consultanos por la cobertura; el costo y el plazo se coordinan antes del despacho.'),
+        actions(helpWhatsApp('Consultar por envíos'))
+      ])
+    ];
+  } else if (kind === 'cambios') {
+    title = 'Cambios y devoluciones';
+    const returns = String(state.settings.returns_policy || '').trim();
+    content = [
+      section('Cómo hacer la consulta', [
+        copy('Escribinos con el número de pedido o el comprobante de compra y contanos qué necesitás cambiar o devolver.'),
+        copy(returns || 'Conservá el producto y el comprobante. Te indicamos el plazo y los pasos para tu caso.'),
+        actions(helpWhatsApp('Consultar por un cambio o devolución'))
+      ]),
+      section('¿Querés arrepentirte de una compra online?', [
+        node('a', { href: '#arrepentimiento', class: 'help-inline-link', text: 'Ir al botón de arrepentimiento' })
+      ])
+    ];
+  } else {
+    title = kind === 'privacidad' ? 'Privacidad y datos personales' : 'Términos de compra';
+    content = [copy(kind === 'privacidad' ? state.settings.privacy_policy || defaultPrivacy : state.settings.terms_policy || defaultTerms)];
+  }
+  replace($('#app'), node('section', { class: 'section' }, node('div', { class: 'panel help-panel' }, [
+    node('h1', { text: title }), ...content
+  ])));
 }
 
 function renderWithdrawal() {
@@ -1415,7 +1479,6 @@ function bindShell() {
     hideSearchSuggestions();
     if (location.hash === '#catalogo') renderRoute();
   }));
-  $('#newsletter-form')?.addEventListener('submit', event => { event.preventDefault(); event.currentTarget.reset(); toast('Gracias por sumarte a la comunidad SPORTIME.', 'success'); });
   document.addEventListener('click', event => {
     if (!event.target.closest('#search-form')) hideSearchSuggestions();
     const actionTarget = event.target.closest('[data-action]');
