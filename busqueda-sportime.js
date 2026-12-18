@@ -1,11 +1,13 @@
 import { CONFIG } from './assets/config.js';
 import { ApiError, SportimeApi } from './assets/supabase-rest.js';
 
+const CATALOG_PAGE_SIZE = 50;
 const api = new SportimeApi();
 const $ = selector => document.querySelector(selector);
 const state = {
   products: [], cart: [], profile: null, settings: {}, orders: [],
   query: '', category: 'Todos', loading: true, cloudError: '',
+  catalogLimit: CATALOG_PAGE_SIZE,
   adminTab: 'dashboard', adminProducts: [], adminOrders: [], adminProfiles: [],
   coupons: [], selectedAdminProduct: null, lastCatalogLoad: 0,
   adminMenuOpen: false, recentPurchase: null, checkoutSubmitting: false, receiptRequest: 0
@@ -188,21 +190,13 @@ async function initialLoad() {
     if (api.user) await loadProfile();
     await loadCart();
     state.cloudError = '';
-    setCloudStatus(true, 'SPORTIME conectado · catálogo y stock sincronizados');
   } catch (error) {
     console.error(error);
     state.cloudError = friendlyError(error);
-    setCloudStatus(false, `Sin conexión: ${state.cloudError}`);
   } finally {
     state.loading = false;
     renderRoute();
   }
-}
-
-function setCloudStatus(ok, message) {
-  const bar = $('#connection-bar');
-  bar.className = `connection-bar ${ok ? 'ok' : 'error'}`;
-  bar.textContent = message;
 }
 
 function renderCategories() {
@@ -211,7 +205,7 @@ function renderCategories() {
   const categories = [...preferred.filter(category => detected.includes(category)), ...detected.filter(category => !preferred.includes(category)).sort()];
   const categoryButton = category => node('button', {
     type: 'button', class: state.category === category ? 'active' : '', text: categoryLabel(category),
-    onclick: () => { state.category = category; location.hash = '#catalogo'; renderRoute(); }
+    onclick: () => { state.category = category; state.catalogLimit = CATALOG_PAGE_SIZE; location.hash = '#catalogo'; renderRoute(); }
   });
   // Los nombres reales pueden ser largos. Con tres o más categorías usamos el
   // menú para que nunca ensanchen la pantalla del teléfono.
@@ -328,6 +322,7 @@ function applyPublicSearch(value) {
   input.value = String(value).trim().slice(0,80);
   state.query = input.value;
   state.category = 'Todos';
+  state.catalogLimit = CATALOG_PAGE_SIZE;
   hideSearchSuggestions();
   location.hash = '#catalogo';
   renderRoute();
@@ -416,13 +411,45 @@ function renderHome() {
 
 function renderCatalog() {
   const products = filteredProducts();
-  replace($('#app'), node('section', { class: 'section' }, [
-    node('div', { class: 'section-head' }, [
-      node('div', {}, [node('h1', { text: state.category === 'Todos' ? 'Catálogo' : categoryLabel(state.category) }), node('p', { text: `${products.length} producto${products.length === 1 ? '' : 's'} encontrado${products.length === 1 ? '' : 's'}` })]),
-      state.query && node('button', { class: 'button secondary', type: 'button', text: `Limpiar búsqueda “${state.query}”`, onclick: () => { state.query = ''; $('#search-input').value = ''; renderRoute(); } })
+  const heading = node('div', { class: 'section-head' }, [
+    node('div', {}, [
+      node('h1', { text: state.category === 'Todos' ? 'Catálogo' : categoryLabel(state.category) }),
+      node('p', { text: `${products.length} producto${products.length === 1 ? '' : 's'} encontrado${products.length === 1 ? '' : 's'}` })
     ]),
-    products.length ? node('div', { class: 'product-grid' }, products.map(productCard)) : node('div', { class: 'empty-state' }, [node('h2', { text: 'No encontramos productos' }), node('p', { text: 'Probá con otro nombre, marca o categoría.' })])
-  ]));
+    state.query && node('button', { class: 'button secondary', type: 'button', text: `Limpiar búsqueda “${state.query}”`, onclick: () => {
+      state.query = ''; state.catalogLimit = CATALOG_PAGE_SIZE; $('#search-input').value = ''; renderRoute();
+    } })
+  ]);
+  const section = node('section', { class: 'section' }, heading);
+  if (!products.length) {
+    section.append(node('div', { class: 'empty-state' }, [
+      node('h2', { text: 'No encontramos productos' }),
+      node('p', { text: 'Probá con otro nombre, marca o categoría.' })
+    ]));
+  } else {
+    const grid = node('div', { class: 'product-grid', id: 'catalog-products' },
+      products.slice(0, state.catalogLimit).map(productCard));
+    section.append(grid);
+    if (products.length > CATALOG_PAGE_SIZE) {
+      const count = node('p', { class: 'meta', role: 'status' });
+      let shown = Math.min(products.length, state.catalogLimit);
+      const more = node('button', { class: 'button secondary', type: 'button', 'aria-controls': 'catalog-products', text: 'Cargar más', onclick: () => {
+        const next = products.slice(shown, shown + CATALOG_PAGE_SIZE).map(productCard);
+        grid.append(...next);
+        shown += next.length;
+        state.catalogLimit = shown;
+        updateCount();
+        next[0]?.querySelector('button')?.focus({ preventScroll: true });
+      } });
+      function updateCount() {
+        count.textContent = `Mostrando ${shown} de ${products.length} productos`;
+        more.hidden = shown >= products.length;
+      }
+      updateCount();
+      section.append(node('div', { class: 'catalog-pagination' }, [count, more]));
+    }
+  }
+  replace($('#app'), section);
 }
 
 function renderLoading() {
@@ -1475,7 +1502,7 @@ function bindShell() {
     else if (moveSearchSuggestion(searchInput, event.key)) event.preventDefault();
   });
   document.querySelectorAll('[data-storefront-category]').forEach(link => link.addEventListener('click', () => {
-    state.category = link.dataset.storefrontCategory; state.query = ''; searchInput.value = '';
+    state.category = link.dataset.storefrontCategory; state.query = ''; state.catalogLimit = CATALOG_PAGE_SIZE; searchInput.value = '';
     hideSearchSuggestions();
     if (location.hash === '#catalogo') renderRoute();
   }));

@@ -64,3 +64,17 @@
 .help-actions { margin-top: 14px; }
 .help-actions:empty { display: none; }
 .help-inline-link { text-decoration: underline; text-underline-offset: 3px; }
+
+/* El catálogo crece en el mismo lugar, sin recargar la página. */
+.catalog-pagination {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-top: 28px;
+  padding-inline: 60px;
+  overflow-anchor: none;
+  text-align: center;
+}
+.catalog-pagination p { margin: 0; }
+.catalog-pagination .button { min-height: 44px; }
+.catalog-pagination .button[hidden] { display: none; }
