@@ -31,3 +31,23 @@
   #search-form .search-suggestion { min-height: 44px; grid-template-columns: 29px minmax(0, 1fr); }
   #search-form .search-suggestion-image { width: 28px; height: 28px; }
 }
+
+/* Contacto flotante: accesible, con margen para la zona segura del teléfono. */
+.store-whatsapp:not([hidden]) {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  color: #fff;
+  background: #087949;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+}
+.store-whatsapp svg { width: 31px; height: 31px; }
+.store-whatsapp:hover { background: #08603c; }
+.store-whatsapp:focus-visible { outline: 2px solid #111; outline-offset: 4px; }
+.has-store-whatsapp .site-footer { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }

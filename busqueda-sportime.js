@@ -477,10 +477,28 @@ function renderWithdrawal() {
   replace($('#app'), node('section', { class: 'section' }, [adminTitle('Botón de arrepentimiento', 'Podés solicitar la revocación de una compra sin necesidad de iniciar sesión.'), node('div', { class: 'panel' }, [node('p', { text: 'Completá el formulario. El sistema genera un número de gestión y SPORTIME continuará el trámite por tus datos de contacto.' }), form]) ]));
 }
 
-function openWhatsApp() {
+function storeWhatsAppUrl() {
   const number = String(state.settings.whatsapp || '').replace(/\D/g, '');
-  if (!number) return toast('El WhatsApp de la tienda todavía no está configurado.', 'error');
-  window.open(`https://wa.me/${number}?text=${encodeURIComponent('Hola SPORTIME, quiero realizar una consulta.')}`, '_blank', 'noopener,noreferrer');
+  return /^[1-9]\d{7,14}$/.test(number)
+    ? `https://wa.me/${number}?text=${encodeURIComponent('Hola SPORTIME, quiero realizar una consulta.')}`
+    : '';
+}
+
+function syncStoreWhatsApp(route) {
+  const link = $('#store-whatsapp');
+  const url = storeWhatsAppUrl();
+  const visible = Boolean(url) && !state.loading && !state.cloudError
+    && ['inicio', 'catalogo', 'contacto', 'envios', 'cambios', 'privacidad', 'terminos'].includes(route);
+  link.hidden = !visible;
+  if (visible) link.href = url;
+  else link.removeAttribute('href');
+  document.body.classList.toggle('has-store-whatsapp', visible);
+}
+
+function openWhatsApp() {
+  const url = storeWhatsAppUrl();
+  if (!url) return toast('El WhatsApp de la tienda todavía no está configurado.', 'error');
+  window.open(url, '_blank', 'noopener,noreferrer');
 }
 
 function productShareKey(product) {
@@ -1365,10 +1383,11 @@ async function deleteCoupon(coupon, root) {
 
 function renderRoute() {
   renderCategories();
+  const route = (location.hash || '#inicio').slice(1).split('?')[0] || 'inicio';
+  if (!state.loading && !state.cloudError) document.body.className=`route-${route}`;
+  syncStoreWhatsApp(route);
   if (state.loading) return renderLoading();
   if (state.cloudError) return renderCloudError();
-  const route = (location.hash || '#inicio').slice(1).split('?')[0];
-  document.body.className=`route-${route||'inicio'}`;
   if (route === 'inicio' || !route) return renderHome();
   if (route === 'catalogo') return renderCatalog();
   if (route === 'checkout') return renderCheckout();
