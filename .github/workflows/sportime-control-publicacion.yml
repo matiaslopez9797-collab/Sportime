@@ -1,0 +1,43 @@
+name: Control de archivos públicos de Sportime
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  archivos-publicos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Buscar patrones de credenciales privadas
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, subprocess
+          patterns = {
+              'Supabase privada': r'\bsb_secret_[A-Za-z0-9_-]{16,}',
+              'Resend': r'\bre_[A-Za-z0-9_]{20,}',
+              'Mercado Pago producción': r'\bAPP_USR-[A-Za-z0-9-]{25,}',
+              'Llave privada': r'-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----',
+          }
+          hits = []
+          names = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
+          for name in filter(None, names):
+              f = pathlib.Path(name)
+              if not f.is_file() or f.is_symlink():
+                  continue
+              if f.name == '.env' or (f.name.startswith('.env.') and not f.name.endswith(('.example', '.sample', '.template'))):
+                  hits.append((name, 'Archivo de entorno versionado'))
+              if f.suffix.lower() not in {'.js','.mjs','.ts','.html','.json','.sql','.yml','.yaml','.toml','.md','.txt','.webmanifest'}:
+                  continue
+              data = f.read_text(encoding='utf-8', errors='replace')
+              hits.extend((name,label) for label,expr in patterns.items() if re.search(expr,data))
+          for name,label in hits:
+              print(f'{label}: {name!r}')
+          print(f'Coincidencias: {len(hits)}')
+          raise SystemExit(bool(hits))
+          PY
